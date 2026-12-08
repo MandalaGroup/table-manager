@@ -776,6 +776,14 @@ var HostessApp = (function () {
             alert('Selecciona mesero y mesa.');
             return;
         }
+        var $btn = $('#btnSentarXetux');
+        if ($btn.prop('disabled')) return;
+        var textoBtn = $btn.text();
+        $btn.prop('disabled', true).attr('aria-busy', 'true')
+            .html('<span class="spinner-border spinner-border-sm mr-2" role="status" aria-hidden="true"></span>SENTANDO…');
+        function restaurarBoton() {
+            $btn.prop('disabled', false).removeAttr('aria-busy').text(textoBtn);
+        }
         var body = {
             reserva_codigo: reservaSeleccionada.codigo,
             waiter_id: waiterId,
@@ -794,13 +802,15 @@ var HostessApp = (function () {
             body: JSON.stringify(body)
         })
             .then(function (res) {
-                return res.json().then(function (data) {
-                    return { ok: res.ok, data: data };
+                return res.json().catch(function () { return null; }).then(function (data) {
+                    return { ok: res.ok, status: res.status, data: data };
                 });
             })
             .then(function (result) {
+                restaurarBoton();
                 if (!result.ok || !result.data || !result.data.success) {
-                    alert((result.data && result.data.error) || 'No se pudo sentar en Xetux.');
+                    alert((result.data && result.data.error)
+                        || ('No se pudo sentar en Xetux (HTTP ' + result.status + ').'));
                     return;
                 }
                 if (result.data.prepago_warning) {
@@ -815,6 +825,7 @@ var HostessApp = (function () {
                 cargarActividad(reservaSeleccionada.codigo);
             })
             .catch(function () {
+                restaurarBoton();
                 alert('Error de conexión con Xetux.');
             });
     }

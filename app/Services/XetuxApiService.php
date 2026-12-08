@@ -197,7 +197,7 @@ class XetuxApiService
 
         try {
             /** @var CURLRequest $client */
-            $client = service('curlrequest', ['timeout' => 30]);
+            $client = \Config\Services::curlrequest(['timeout' => 30], null, null, false);
             $response = $client->get($url, [
                 'headers' => $this->headers($cfg['api_key']),
                 'http_errors' => false,
@@ -209,7 +209,7 @@ class XetuxApiService
             return null;
         }
 
-        return $this->interpretarRespuesta($response->getStatusCode(), (string) $response->getBody());
+        return $this->interpretarRespuesta($response->getStatusCode(), (string) $response->getBody(), 'GET ' . $pathConQuery);
     }
 
     /**
@@ -231,7 +231,7 @@ class XetuxApiService
 
         try {
             /** @var CURLRequest $client */
-            $client = service('curlrequest', ['timeout' => 45]);
+            $client = \Config\Services::curlrequest(['timeout' => 45], null, null, false);
             $response = $client->post($url, [
                 'headers' => array_merge($this->headers($cfg['api_key']), [
                     'Content-Type' => 'application/json',
@@ -246,7 +246,7 @@ class XetuxApiService
             return null;
         }
 
-        return $this->interpretarRespuesta($response->getStatusCode(), (string) $response->getBody());
+        return $this->interpretarRespuesta($response->getStatusCode(), (string) $response->getBody(), 'POST ' . $path);
     }
 
     /**
@@ -300,33 +300,57 @@ class XetuxApiService
     /**
      * @return array<string, mixed>|null
      */
-    private function interpretarRespuesta(int $status, string $body): ?array
+    private function interpretarRespuesta(int $status, string $body, string $contexto = ''): ?array
     {
         $decoded = json_decode($body, true);
         if (! is_array($decoded)) {
             $this->ultimoError = 'Respuesta inválida de Xetux (HTTP ' . $status . ').';
-            log_message('error', 'Xetux body no JSON: ' . substr($body, 0, 500));
+            log_message('error', 'Xetux ' . $contexto . ' HTTP ' . $status . ' body no JSON: ' . substr($body, 0, 1000));
 
             return null;
         }
 
         $this->ultimaRespuesta = $decoded;
 
-        if ($status < 200 || $status >= 300) {
-            $msg = (string) ($decoded['message'] ?? $decoded['error'] ?? $decoded['mensaje'] ?? '');
-            $this->ultimoError = $msg !== '' ? $msg : ('Xetux respondió HTTP ' . $status);
+        $fallo = $status < 200 || $status >= 300
+            || (isset($decoded['success']) && $decoded['success'] === false);
 
-            return null;
-        }
-
-        if (isset($decoded['success']) && $decoded['success'] === false) {
-            $msg = (string) ($decoded['message'] ?? $decoded['error'] ?? 'Operación rechazada por Xetux');
-            $this->ultimoError = $msg;
+        if ($fallo) {
+            $msg = $this->mensajeError($decoded);
+            $this->ultimoError = $msg !== ''
+                ? $msg
+                : 'Xetux rechazó la operación sin dar motivo (HTTP ' . $status . ').';
+            // El cuerpo no lleva la API key; se registra para poder diagnosticar.
+            log_message('error', 'Xetux ' . $contexto . ' HTTP ' . $status . ': ' . substr($body, 0, 1000));
 
             return null;
         }
 
         return $decoded;
+    }
+
+    /**
+     * Junta el motivo de error que traiga Xetux (message, error, errors…).
+     *
+     * @param array<string, mixed> $decoded
+     */
+    private function mensajeError(array $decoded): string
+    {
+        $partes = [];
+        foreach (['message', 'error', 'mensaje', 'errors', 'details', 'detail'] as $clave) {
+            $valor = $decoded[$clave] ?? null;
+            if (is_string($valor) && trim($valor) !== '') {
+                $partes[] = trim($valor);
+            } elseif (is_array($valor)) {
+                array_walk_recursive($valor, static function ($v) use (&$partes) {
+                    if (is_scalar($v) && trim((string) $v) !== '') {
+                        $partes[] = trim((string) $v);
+                    }
+                });
+            }
+        }
+
+        return implode(' · ', array_unique($partes));
     }
 
     /**
