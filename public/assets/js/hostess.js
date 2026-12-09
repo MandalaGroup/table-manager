@@ -473,7 +473,7 @@ var HostessApp = (function () {
 
         xetuxOrdenActiva = xetuxOrden || null;
         aplicarEstadoXetux();
-        if (!(xetuxOrdenActiva && xetuxOrdenActiva.estatus === 'activa')) {
+        if (!(xetuxOrdenActiva && (xetuxOrdenActiva.estatus === 'activa' || xetuxOrdenActiva.estatus === 'cerrada'))) {
             cargarCatalogosXetux(false);
         }
 
@@ -838,17 +838,28 @@ var HostessApp = (function () {
     }
 
     function aplicarEstadoXetux() {
-        var activa = xetuxOrdenActiva && xetuxOrdenActiva.estatus === 'activa';
-        $('#btnSentarXetux').prop('hidden', !!activa);
+        var estatus = xetuxOrdenActiva ? xetuxOrdenActiva.estatus : null;
+        var activa = estatus === 'activa';
+        var cerrada = estatus === 'cerrada';
+        var conOrden = activa || cerrada;
+        $('#btnSentarXetux').prop('hidden', conOrden);
         $('#detalleXetuxPostSentar').prop('hidden', !activa);
-        $('#detalleXetuxSeleccion').prop('hidden', !!activa);
-        $('#detalleXetuxAsignado').prop('hidden', !activa);
+        $('#detalleXetuxSeleccion').prop('hidden', conOrden);
+        $('#detalleXetuxAsignado').prop('hidden', !conOrden)
+            .toggleClass('is-cerrada', cerrada);
 
-        if (activa) {
+        if (conOrden) {
             var datos = datosOrdenXetux(xetuxOrdenActiva);
             $('#xetuxAsignadoMesero').text(datos.mesero);
             $('#xetuxAsignadoMesa').text(datos.mesa);
-            $('#xetuxAsignadoHora').text(datos.hora);
+            if (cerrada) {
+                var envio = xetuxOrdenActiva.consumos_enviados_at ? 'consumo enviado: ' + Number(xetuxOrdenActiva.consumo_total || 0).toFixed(2) : '';
+                $('#xetuxAsignadoTitulo').text('Cuenta cerrada');
+                $('#xetuxAsignadoHora').text(envio);
+            } else {
+                $('#xetuxAsignadoTitulo').text('Cuenta abierta en Xetux');
+                $('#xetuxAsignadoHora').text(datos.hora);
+            }
             var meta = 'Orden Xetux: ' + (xetuxOrdenActiva.order_id || '—') +
                 ' · Suborden: ' + (xetuxOrdenActiva.suborder_id || '—');
             $('#detalleXetuxMeta').text(meta).removeAttr('hidden');
@@ -930,8 +941,23 @@ var HostessApp = (function () {
         });
     }
 
+    /**
+     * CERRAR CUENTA: consulta la cuenta en Xetux. Si ya está cerrada en el POS,
+     * el servidor envía el consumo a la auditoría de One Reservations y libera
+     * la reserva; si sigue abierta, solo informa.
+     */
     function cerrarCuentaXetux() {
         if (!reservaSeleccionada || !config.xetuxCerrarUrl) return;
+        var $btn = $('#btnCerrarCuentaXetux');
+        if ($btn.prop('disabled')) return;
+        var textoBtn = $btn.text();
+        $btn.prop('disabled', true).attr('aria-busy', 'true')
+            .html('<span class="spinner-border spinner-border-sm mr-2" role="status" aria-hidden="true"></span>CONSULTANDO…');
+        function restaurarBoton() {
+            $btn.prop('disabled', false).removeAttr('aria-busy').text(textoBtn);
+        }
+
+        var codigo = reservaSeleccionada.codigo;
         fetch(config.xetuxCerrarUrl, {
             method: 'POST',
             headers: {
@@ -940,34 +966,47 @@ var HostessApp = (function () {
                 [window.APP.csrfHeader]: window.APP.csrfTokenActual()
             },
             credentials: 'same-origin',
-            body: JSON.stringify({ reserva_codigo: reservaSeleccionada.codigo })
+            body: JSON.stringify({ reserva_codigo: codigo })
         })
             .then(function (res) {
-                return res.json().then(function (data) {
-                    return { ok: res.ok, data: data };
+                return res.json().catch(function () { return null; }).then(function (data) {
+                    return { ok: res.ok, status: res.status, data: data };
                 });
             })
             .then(function (result) {
+                restaurarBoton();
                 if (!result.ok || !result.data || !result.data.success) {
-                    alert((result.data && result.data.error) || 'No se pudo consultar el cierre.');
+                    alert((result.data && result.data.error)
+                        || ('No se pudo consultar la cuenta (HTTP ' + result.status + ').'));
                     return;
                 }
                 xetuxOrdenActiva = result.data.xetux_orden || null;
                 aplicarEstadoXetux();
-                console.info('Xetux order/info', result.data.order_info);
                 var r = result.data.resumen || {};
                 var fmt = function (v) { return v == null ? '—' : Number(v).toFixed(2); };
                 var totales = '\nTotal: ' + fmt(r.total) + '\nPagado: ' + fmt(r.pagado) + '\nPendiente: ' + fmt(r.pendiente);
+
                 if (result.data.cerrada) {
-                    alert('La cuenta está ' + (result.data.estado_pos || 'cerrada').toLowerCase() + ' en el POS.' + totales
-                        + '\n\nLibera la mesa para enviar el consumo a la auditoría de One Reservations.');
+                    var c = result.data.consumo || { total: 0, tickets: 0 };
+                    if (result.data.asignacion) {
+                        cacheAsignaciones[codigo] = result.data.asignacion;
+                    }
+                    xetuxCatalogoCargadoEn = 0; // la mesa quedó libre en el POS
+                    if (c.tickets > 0) {
+                        alert('Cuenta cerrada. Consumo enviado a la auditoría de One Reservations: '
+                            + Number(c.total).toFixed(2) + ' (' + c.tickets + (c.tickets === 1 ? ' ticket' : ' tickets') + ').'
+                            + '\n\nLa validación y las comisiones se hacen en One Reservations.');
+                    } else {
+                        alert('Cuenta cerrada en el POS sin consumo. No se envió nada a la auditoría.');
+                    }
                 } else {
                     alert('La cuenta sigue abierta en el POS (' + (result.data.estado_pos || 'sin estado') + '). '
-                        + 'Ciérrala en Xetux y vuelve a consultar.' + totales);
+                        + 'Ciérrala en Xetux y vuelve a presionar CERRAR CUENTA.' + totales);
                 }
-                cargarActividad(reservaSeleccionada.codigo);
+                cargarActividad(codigo);
             })
             .catch(function () {
+                restaurarBoton();
                 alert('Error de conexión.');
             });
     }

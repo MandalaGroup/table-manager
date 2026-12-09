@@ -162,7 +162,7 @@
             <div class="hostess-xetux-asignado" id="detalleXetuxAsignado" hidden>
                 <div class="hostess-xetux-asignado-head">
                     <span class="hostess-xetux-dot" aria-hidden="true"></span>
-                    <span>Cuenta abierta en Xetux</span>
+                    <span id="xetuxAsignadoTitulo">Cuenta abierta en Xetux</span>
                     <span class="hostess-xetux-asignado-hora" id="xetuxAsignadoHora"></span>
                 </div>
                 <dl class="hostess-xetux-asignado-datos">

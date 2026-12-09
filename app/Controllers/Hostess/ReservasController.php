@@ -255,7 +255,7 @@ class ReservasController extends BaseController
 
         $xetuxOrden = null;
         if ($sucursalId > 0) {
-            $xetuxOrden = model(ReservaXetuxOrdenModel::class)->activaPorCodigo($codigo, $sucursalId);
+            $xetuxOrden = model(ReservaXetuxOrdenModel::class)->vigentePorCodigo($codigo, $sucursalId);
         }
 
         return $this->response->setJSON([
@@ -1165,38 +1165,71 @@ class ReservasController extends BaseController
             ]);
         }
 
-        // Xetux no tiene endpoint de cierre: la cuenta se cierra en el POS y aquí solo se refleja su estado.
-        $datosInfo   = is_array($info['data'] ?? null) ? $info['data'] : $info;
-        $estadoPos   = trim((string) ($datosInfo['suborderStatusDescription'] ?? $datosInfo['orderStatusDescription'] ?? ''));
-        $estadoLocal = match (mb_strtolower($estadoPos)) {
-            'cerrada'   => 'cerrada',
-            'cancelada' => 'cancelada',
-            default     => 'activa',
-        };
+        // Xetux no tiene endpoint de cierre: la cuenta se cierra en el POS. Aquí se consulta y,
+        // si todas las subórdenes están cerradas, se envía el consumo a la auditoría de OR.
+        $datosInfo = is_array($info['data'] ?? null) ? $info['data'] : $info;
+        $estadoPos = trim((string) ($datosInfo['suborderStatusDescription'] ?? $datosInfo['orderStatusDescription'] ?? ''));
+        $resumen   = [
+            'total'     => $datosInfo['suborderTotal'] ?? $datosInfo['orderTotal'] ?? null,
+            'pagado'    => $datosInfo['amountPaid'] ?? null,
+            'pendiente' => $datosInfo['amountRemaining'] ?? null,
+            'propina'   => $datosInfo['tipPaid'] ?? null,
+        ];
+        $ordenModel = model(ReservaXetuxOrdenModel::class);
 
-        // Solo consulta: la orden local se cierra al liberar la mesa (ahí se envía el consumo a OR)
-        // o se cancela con CANCELAR, para no reabrir SENTAR antes de tiempo.
+        $consumo = $this->enviarConsumoXetux($codigo, $sucursalId);
 
-        (new ReservaActividadService())->registrar(
-            $codigo,
-            'otro',
-            'consultó la cuenta en Xetux: ' . ($estadoPos !== '' ? $estadoPos : 'estado desconocido'),
-            ['suborder_id' => $orden['suborder_id'], 'estado_pos' => $estadoPos],
-            $sucursalId
-        );
+        // Cuenta abierta en el POS: solo se informa, sin tocar nada
+        if ($consumo['status'] === 409) {
+            (new ReservaActividadService())->registrar(
+                $codigo,
+                'otro',
+                'consultó la cuenta en Xetux: ' . ($estadoPos !== '' ? $estadoPos : 'abierta'),
+                ['suborder_id' => $orden['suborder_id'], 'estado_pos' => $estadoPos],
+                $sucursalId
+            );
+
+            return $this->response->setJSON([
+                'success'     => true,
+                'estado_pos'  => $estadoPos,
+                'cerrada'     => false,
+                'resumen'     => $resumen,
+                'xetux_orden' => $ordenModel->find($orden['id']),
+            ]);
+        }
+
+        if ($consumo['error'] !== null) {
+            return $this->response->setStatusCode($consumo['status'])->setJSON([
+                'success' => false,
+                'error'   => $consumo['error'],
+            ]);
+        }
+
+        // Consumo registrado en OR: la reserva deja la mesa
+        $asignacionModel = model(ReservaAsignacionModel::class);
+        $asignacion      = $asignacionModel->porCodigo($codigo);
+        if ($asignacion && ($asignacion['estado_mesa'] ?? '') !== 'liberada') {
+            $asignacionModel->update($asignacion['id'], [
+                'estado_mesa'  => 'liberada',
+                'liberated_at' => date('Y-m-d H:i:s'),
+            ]);
+            (new ReservaActividadService())->registrar(
+                $codigo,
+                'liberar',
+                'liberó la mesa al cerrar la cuenta de Xetux',
+                ['estado_mesa' => 'liberada'],
+                $sucursalId
+            );
+        }
 
         return $this->response->setJSON([
             'success'     => true,
             'estado_pos'  => $estadoPos,
-            'cerrada'     => $estadoLocal !== 'activa',
-            'resumen'     => [
-                'total'     => $datosInfo['suborderTotal'] ?? $datosInfo['orderTotal'] ?? null,
-                'pagado'    => $datosInfo['amountPaid'] ?? null,
-                'pendiente' => $datosInfo['amountRemaining'] ?? null,
-                'propina'   => $datosInfo['tipPaid'] ?? null,
-            ],
-            'order_info'  => $info,
-            'xetux_orden' => model(ReservaXetuxOrdenModel::class)->find($orden['id']),
+            'cerrada'     => true,
+            'resumen'     => $resumen,
+            'consumo'     => $consumo['enviado'] ?? ['total' => 0, 'tickets' => 0],
+            'xetux_orden' => $ordenModel->find($orden['id']),
+            'asignacion'  => $this->enriquecerAsignacion($asignacion ? $asignacionModel->find($asignacion['id']) : null),
         ]);
     }
 

@@ -695,6 +695,20 @@
     display: none;
 }
 
+.hostess-xetux-asignado.is-cerrada {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.hostess-xetux-asignado.is-cerrada .hostess-xetux-asignado-head {
+    color: inherit;
+    opacity: 0.85;
+}
+
+.hostess-xetux-asignado.is-cerrada .hostess-xetux-dot {
+    background: #8e8e93;
+}
+
 .hostess-xetux-asignado-head {
     display: flex;
     align-items: center;

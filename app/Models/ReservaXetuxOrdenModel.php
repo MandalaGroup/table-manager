@@ -41,6 +41,19 @@ class ReservaXetuxOrdenModel extends Model
             ->first();
     }
 
+    /**
+     * Orden vigente de la reserva para mostrar en el detalle: la activa o, si ya
+     * se cerró la cuenta, la cerrada (las canceladas permiten volver a sentar).
+     */
+    public function vigentePorCodigo(string $codigo, int $sucursalId): ?array
+    {
+        return $this->where('reserva_codigo', $codigo)
+            ->where('sucursal_id', $sucursalId)
+            ->whereIn('estatus', ['activa', 'cerrada'])
+            ->orderBy('id', 'DESC')
+            ->first();
+    }
+
     public function activaPorCodigo(string $codigo, int $sucursalId): ?array
     {
         return $this->where('reserva_codigo', $codigo)
