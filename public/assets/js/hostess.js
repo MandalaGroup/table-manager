@@ -15,6 +15,7 @@ var HostessApp = (function () {
     var tablaReservas = null;
     var cacheReservas = {};
     var cacheAsignaciones = {};
+    var cacheMesasXetux = {}; // codigo => "1 · SALON 1" (cuenta abierta en el POS)
     var ultimasReservasTabla = [];
     var inicializandoFiltros = false;
 
@@ -72,6 +73,7 @@ var HostessApp = (function () {
         config = cfg;
 
         sincronizarCache(cfg.reservasIniciales || [], cfg.asignacionesIniciales || {});
+        cacheMesasXetux = cfg.mesasXetuxIniciales || {};
 
         // Si quedó una instancia previa (navegación/cache), la destruye
         if ($.fn.DataTable.isDataTable('#tablaReservas')) {
@@ -499,6 +501,7 @@ var HostessApp = (function () {
                 if (!data || data.error) return;
                 xetuxOrdenActiva = data.xetux_orden || null;
                 aplicarEstadoXetux();
+                sincronizarMesaXetuxLista(codigo, xetuxOrdenActiva);
             })
             .catch(function () { /* ignore */ });
     }
@@ -813,6 +816,42 @@ var HostessApp = (function () {
     }
 
     /** Datos legibles de la orden (nombres que devolvió Xetux al crearla). */
+    /** Mesa del plano de table-manager si la hay; si no, la mesa abierta en Xetux. */
+    function htmlCeldaMesa(codigo, asig) {
+        if (asig && asig.mesa_numero != null && asig.mesa_numero !== '') {
+            return '#' + escapeHtml(String(asig.mesa_numero));
+        }
+        if (codigo && cacheMesasXetux[codigo]) {
+            return '<span class="hostess-mesa-xetux" title="Mesa en el POS (Xetux)">' +
+                escapeHtml(cacheMesasXetux[codigo]) + '</span>';
+        }
+        return '—';
+    }
+
+    function etiquetaMesaXetux(orden) {
+        var resp = orden ? orden.payload_response_json : null;
+        if (typeof resp === 'string') {
+            try { resp = JSON.parse(resp); } catch (e) { resp = null; }
+        }
+        var d = (resp && resp.data) ? resp.data : (resp || {});
+        if (!d.spaceName) {
+            return orden && orden.space_id ? 'Espacio #' + orden.space_id : 'Xetux';
+        }
+        return String(d.spaceName) + (d.environmentName ? ' · ' + d.environmentName : '');
+    }
+
+    /** Sincroniza la mesa Xetux de la reserva en el listado según su orden vigente. */
+    function sincronizarMesaXetuxLista(codigo, orden) {
+        if (!codigo) return;
+        if (orden && orden.estatus === 'activa') {
+            cacheMesasXetux[codigo] = etiquetaMesaXetux(orden);
+        } else {
+            delete cacheMesasXetux[codigo];
+        }
+        var sel = '#tablaReservas tr[data-codigo="' + String(codigo).replace(/["\\]/g, '\\$&') + '"] td.mesa-cell';
+        $(sel).html(htmlCeldaMesa(codigo, cacheAsignaciones[codigo] || null));
+    }
+
     function datosOrdenXetux(orden) {
         var resp = orden.payload_response_json;
         if (typeof resp === 'string') {
@@ -847,6 +886,14 @@ var HostessApp = (function () {
         $('#detalleXetuxSeleccion').prop('hidden', conOrden);
         $('#detalleXetuxAsignado').prop('hidden', !conOrden)
             .toggleClass('is-cerrada', cerrada);
+
+        if (reservaSeleccionada) {
+            var asigSel = cacheAsignaciones[reservaSeleccionada.codigo] || null;
+            var tieneMesaPlano = !!(asigSel && asigSel.mesa_id && asigSel.mesa_numero != null && asigSel.mesa_numero !== '');
+            if (!tieneMesaPlano) {
+                $('#detalleMesa').text(activa ? etiquetaMesaXetux(xetuxOrdenActiva) : '');
+            }
+        }
 
         if (conOrden) {
             var datos = datosOrdenXetux(xetuxOrdenActiva);
@@ -918,7 +965,13 @@ var HostessApp = (function () {
                 }
                 xetuxOrdenActiva = result.data.xetux_orden || null;
                 xetuxCatalogoCargadoEn = 0; // la mesa ya no está libre: recargar al abrir otra reserva
+                if (result.data.asignacion && reservaSeleccionada) {
+                    cacheAsignaciones[reservaSeleccionada.codigo] = result.data.asignacion;
+                }
                 aplicarEstadoXetux();
+                if (reservaSeleccionada) {
+                    sincronizarMesaXetuxLista(reservaSeleccionada.codigo, xetuxOrdenActiva);
+                }
                 if (result.data.asignacion && reservaSeleccionada) {
                     cacheAsignaciones[reservaSeleccionada.codigo] = result.data.asignacion;
                     mostrarDetalle(reservaSeleccionada, result.data.asignacion, null, xetuxOrdenActiva);
@@ -934,9 +987,11 @@ var HostessApp = (function () {
     function cancelarXetux() {
         if (!reservaSeleccionada || !config.xetuxCancelarUrl) return;
         if (!confirm('¿Cancelar la orden en Xetux y liberar la reserva?')) return;
-        postCheckin(config.xetuxCancelarUrl, { reserva_codigo: reservaSeleccionada.codigo }, function () {
+        var codigoCancelar = reservaSeleccionada.codigo;
+        postCheckin(config.xetuxCancelarUrl, { reserva_codigo: codigoCancelar }, function () {
             xetuxOrdenActiva = null;
             aplicarEstadoXetux();
+            sincronizarMesaXetuxLista(codigoCancelar, null);
             cargarCatalogosXetux(true);
         });
     }
@@ -981,7 +1036,11 @@ var HostessApp = (function () {
                     return;
                 }
                 xetuxOrdenActiva = result.data.xetux_orden || null;
+                if (result.data.cerrada && result.data.asignacion) {
+                    cacheAsignaciones[codigo] = result.data.asignacion;
+                }
                 aplicarEstadoXetux();
+                sincronizarMesaXetuxLista(codigo, xetuxOrdenActiva);
                 var r = result.data.resumen || {};
                 var fmt = function (v) { return v == null ? '—' : Number(v).toFixed(2); };
                 var totales = '\nTotal: ' + fmt(r.total) + '\nPagado: ' + fmt(r.pagado) + '\nPendiente: ' + fmt(r.pendiente);
@@ -1274,6 +1333,7 @@ var HostessApp = (function () {
                 config.fecha = data.fecha;
 
                 sincronizarCache(data.reservas, data.asignaciones || {});
+                cacheMesasXetux = data.mesas_xetux || {};
                 actualizarAlertaApi(data);
                 actualizarMetaReservas(data);
                 actualizarTablaReservas(data.reservas, data.asignaciones || {});
@@ -1330,11 +1390,7 @@ var HostessApp = (function () {
                 html += '<td data-label="Reserva"><span class="hostess-booking">' + codigo + '</span></td>';
                 html += '<td data-label="Nombre">' + escapeHtml(r.nombre || '—') + '</td>';
                 html += '<td data-label="RP">' + escapeHtml(r.rp || '—') + '</td>';
-                var mesaLabel = '—';
-                if (asig && asig.mesa_numero != null && asig.mesa_numero !== '') {
-                    mesaLabel = '#' + escapeHtml(String(asig.mesa_numero));
-                }
-                html += '<td class="mesa-cell" data-label="Mesa">' + mesaLabel + '</td>';
+                html += '<td class="mesa-cell" data-label="Mesa">' + htmlCeldaMesa(r.codigo, asig) + '</td>';
                 html += '</tr>';
             });
         }

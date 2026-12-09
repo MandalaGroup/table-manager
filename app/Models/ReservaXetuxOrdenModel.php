@@ -54,6 +54,30 @@ class ReservaXetuxOrdenModel extends Model
             ->first();
     }
 
+    /**
+     * Órdenes activas (mesa abierta en el POS) de varias reservas, la más reciente por código.
+     *
+     * @param list<string> $codigos
+     * @return array<string, array>
+     */
+    public function activasPorCodigos(array $codigos, int $sucursalId): array
+    {
+        $codigos = array_values(array_filter(array_map('strval', $codigos), static fn ($c) => $c !== ''));
+        if ($codigos === []) {
+            return [];
+        }
+        $rows = $this->where('sucursal_id', $sucursalId)
+            ->whereIn('reserva_codigo', $codigos)
+            ->where('estatus', 'activa')
+            ->orderBy('id', 'ASC')
+            ->findAll();
+        $mapa = [];
+        foreach ($rows as $row) {
+            $mapa[$row['reserva_codigo']] = $row;
+        }
+        return $mapa;
+    }
+
     public function activaPorCodigo(string $codigo, int $sucursalId): ?array
     {
         return $this->where('reserva_codigo', $codigo)

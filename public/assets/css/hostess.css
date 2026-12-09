@@ -1030,3 +1030,8 @@
         letter-spacing: 0.04em;
     }
 }
+
+/* Mesa abierta en el POS (Xetux) cuando la reserva no tiene mesa del plano */
+.hostess-mesa-xetux {
+    white-space: nowrap;
+}

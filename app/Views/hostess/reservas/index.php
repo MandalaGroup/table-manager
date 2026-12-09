@@ -81,7 +81,7 @@
                                 <td data-label="Reserva"><span class="hostess-booking"><?= esc($r['codigo']) ?></span></td>
                                 <td data-label="Nombre"><?= esc($r['nombre']) ?></td>
                                 <td data-label="RP"><?= esc($r['rp']) ?></td>
-                                <td class="mesa-cell" data-label="Mesa"><?= $asig && ($asig['mesa_numero'] ?? null) !== null && $asig['mesa_numero'] !== '' ? esc('#' . $asig['mesa_numero']) : '—' ?></td>
+                                <td class="mesa-cell" data-label="Mesa"><?php if ($asig && ($asig['mesa_numero'] ?? null) !== null && $asig['mesa_numero'] !== ''): ?><?= esc('#' . $asig['mesa_numero']) ?><?php elseif (isset($mesasXetux[$r['codigo']])): ?><span class="hostess-mesa-xetux" title="Mesa en el POS (Xetux)"><?= esc($mesasXetux[$r['codigo']]) ?></span><?php else: ?>—<?php endif; ?></td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -370,7 +370,8 @@ $renderTagsCatalog = static function (array $categorias, string $opcionClass, st
         apiBuscar: '<?= base_url('hostess/reservas/api/buscar') ?>',
         filtrosUbicacion: <?= json_encode($filtrosUbicacion ?? ['paises' => [], 'ciudades' => [], 'sucursales' => []], JSON_UNESCAPED_UNICODE) ?>,
         reservasIniciales: <?= json_encode($reservas ?? [], JSON_UNESCAPED_UNICODE) ?>,
-        asignacionesIniciales: <?= json_encode($asignaciones ?? [], JSON_UNESCAPED_UNICODE) ?>
+        asignacionesIniciales: <?= json_encode($asignaciones ?? [], JSON_UNESCAPED_UNICODE) ?>,
+        mesasXetuxIniciales: <?= json_encode((object) ($mesasXetux ?? []), JSON_UNESCAPED_UNICODE) ?>
     });
 </script>
 <?= $this->endSection() ?>

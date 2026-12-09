@@ -44,6 +44,7 @@ class ReservasController extends BaseController
             'fecha'          => $fecha,
             'reservas'       => $reservas,
             'asignaciones'   => $asignMap,
+            'mesasXetux'     => $this->mesasXetuxPorReservas($reservas, $sucursalId),
             'tags'           => model(TagModel::class)->activos(),
             'tagCategoriasReserva' => $this->categoriasTagsActivos('reserva'),
             'tagCategoriasCliente' => $this->categoriasTagsActivos('cliente'),
@@ -212,6 +213,7 @@ class ReservasController extends BaseController
             'sucursal_id'  => $sucursalId,
             'reservas'     => $reservas,
             'asignaciones' => $asignMap,
+            'mesas_xetux'  => $this->mesasXetuxPorReservas($reservas, $sucursalId),
             'modo_demo'    => $servicio->esModoDemo(),
             'api_error'    => $servicio->obtenerUltimoError(),
             'total'        => count($reservas),
@@ -1329,6 +1331,37 @@ class ReservasController extends BaseController
     /**
      * Añade mesa, status label y llegadas a la asignación.
      */
+    /**
+     * Mesa del POS (Xetux) de las reservas sentadas con cuenta abierta, para el
+     * listado cuando no tienen mesa del plano de table-manager.
+     *
+     * @return array<string, string> codigo => "1 · SALON 1"
+     */
+    private function mesasXetuxPorReservas(array $reservas, int $sucursalId): array
+    {
+        if ($sucursalId <= 0 || $reservas === []) {
+            return [];
+        }
+        $codigos = array_map(static fn ($r) => (string) ($r['codigo'] ?? ''), $reservas);
+        $mapa = [];
+        foreach (model(ReservaXetuxOrdenModel::class)->activasPorCodigos($codigos, $sucursalId) as $codigo => $orden) {
+            $mapa[$codigo] = $this->etiquetaMesaXetux($orden);
+        }
+        return $mapa;
+    }
+
+    private function etiquetaMesaXetux(array $orden): string
+    {
+        $resp = json_decode((string) ($orden['payload_response_json'] ?? ''), true);
+        $datos = is_array($resp['data'] ?? null) ? $resp['data'] : (is_array($resp) ? $resp : []);
+        $mesa = trim((string) ($datos['spaceName'] ?? ''));
+        $ambiente = trim((string) ($datos['environmentName'] ?? ''));
+        if ($mesa === '') {
+            return ! empty($orden['space_id']) ? 'Espacio #' . (int) $orden['space_id'] : 'Xetux';
+        }
+        return $ambiente !== '' ? $mesa . ' · ' . $ambiente : $mesa;
+    }
+
     private function enriquecerAsignacion(?array $asignacion): ?array
     {
         if (! $asignacion) {
