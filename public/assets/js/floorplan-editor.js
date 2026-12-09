@@ -22,6 +22,13 @@
     var ambienteActivo = null;
     var OPACIDAD_ATENUADA = 0.3;
 
+    /** Escapa texto que viene de datos (nombres de cliente, números de mesa) antes de meterlo en HTML. */
+    function escHtml(v) {
+        return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     // Módulo común de estructuras: todos los SVG usan un viewBox de 48 unidades,
     // así que al escalar 1 unidad = UNIDAD_ESTRUCTURA px todas las piezas
     // comparten el mismo grosor/altura de segmento y empalman en secuencia.
@@ -727,7 +734,7 @@
                 }
                 var html = '<p class="fp-reservas-title">Reservas activas (se mantienen al mover):</p><ul class="fp-reservas-list">';
                 data.reservas.forEach(function (r) {
-                    html += '<li>' + (r.cliente_nombre || r.reserva_codigo) + ' — ' + (r.estado_mesa || '') + '</li>';
+                    html += '<li>' + escHtml(r.cliente_nombre || r.reserva_codigo) + ' — ' + escHtml(r.estado_mesa || '') + '</li>';
                 });
                 html += '</ul>';
                 info.innerHTML = html;
@@ -1450,7 +1457,7 @@
             var d = obj.mesaData || {};
             var div = document.createElement('div');
             div.className = 'fp-table-item' + (active === obj ? ' selected' : '');
-            div.innerHTML = '<span>' + (d.numero || '?') + '</span><span class="text-muted">' + (d.minimo || 2) + '–' + (d.maximo || 6) + '</span>';
+            div.innerHTML = '<span>' + escHtml(d.numero || '?') + '</span><span class="text-muted">' + escHtml(d.minimo || 2) + '–' + escHtml(d.maximo || 6) + '</span>';
             div.addEventListener('click', function () {
                 canvas.setActiveObject(obj);
                 canvas.renderAll();
@@ -1471,8 +1478,8 @@
             disponibles.forEach(function (mesa) {
                 var div = document.createElement('div');
                 div.className = 'fp-table-item fp-table-item--available';
-                div.innerHTML = '<span>' + (mesa.numero || '?') + '</span>'
-                    + '<span class="text-muted fp-ti-cap">' + (mesa.minimo || 2) + '–' + (mesa.maximo || 6) + '</span>'
+                div.innerHTML = '<span>' + escHtml(mesa.numero || '?') + '</span>'
+                    + '<span class="text-muted fp-ti-cap">' + escHtml(mesa.minimo || 2) + '–' + escHtml(mesa.maximo || 6) + '</span>'
                     + '<span class="fp-table-add" title="Agregar al plano">+</span>';
                 div.title = 'Agregar la mesa ' + (mesa.numero || '') + ' al plano';
                 div.addEventListener('click', function () {

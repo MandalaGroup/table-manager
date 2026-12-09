@@ -39,7 +39,13 @@ class AuthController extends BaseController
                 'id'         => $user['id'],
                 'nombre'     => $user['nombre'],
                 'rol'        => $user['rol'],
-                'sucursales' => $user['sucursales'],
+                'sucursales' => array_map(static fn (array $s): array => [
+                    'id'          => (int) $s['id'],
+                    'nombre'      => $s['nombre'] ?? '',
+                    'ciudad'      => $s['ciudad'] ?? '',
+                    'pais_id'     => isset($s['pais_id']) ? (int) $s['pais_id'] : null,
+                    'pais_nombre' => $s['pais_nombre'] ?? null,
+                ], $user['sucursales']),
             ],
         ]);
     }

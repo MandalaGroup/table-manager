@@ -85,7 +85,7 @@ class UsuarioModel extends Model
 
     public function obtenerSucursales(int $usuarioId): array
     {
-        return $this->db->table('tm_usuario_sucursales us')
+        $filas = $this->db->table('tm_usuario_sucursales us')
             ->select('s.*, p.nombre AS pais_nombre')
             ->join('tm_sucursales s', 's.id = us.sucursal_id')
             ->join('tm_paises p', 'p.id = s.pais_id', 'left')
@@ -96,6 +96,14 @@ class UsuarioModel extends Model
             ->orderBy('s.nombre', 'ASC')
             ->get()
             ->getResultArray();
+
+        // Las llaves de integración nunca van a la sesión ni a respuestas: los servicios las leen de la BD.
+        foreach ($filas as &$fila) {
+            unset($fila['xetux_api_key'], $fila['reservas_api_key']);
+        }
+        unset($fila);
+
+        return $filas;
     }
 
     private function obtenerSucursalesCompartidas(int $usuarioId): array

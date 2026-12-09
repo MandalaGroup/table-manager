@@ -4,6 +4,7 @@ namespace App\Controllers\Hostess;
 
 use App\Controllers\BaseController;
 use App\Models\ClienteModel;
+use App\Models\FloorplanModel;
 use App\Models\MesaModel;
 use App\Models\ReservaAsignacionModel;
 use App\Models\ReservaLlegadaModel;
@@ -246,7 +247,7 @@ class ReservasController extends BaseController
             return $this->response->setStatusCode(404)->setJSON(['error' => $mensaje]);
         }
 
-        $asignacion = model(ReservaAsignacionModel::class)->porCodigo($codigo);
+        $asignacion = model(ReservaAsignacionModel::class)->porCodigo($codigo, $sucursalId);
         $reserva    = $this->enriquecerReservasConTagsCliente([$reserva])[0];
         $eventos    = [];
         try {
@@ -288,7 +289,16 @@ class ReservasController extends BaseController
         $sucursalId = (int) session()->get('sucursal_id');
         $model      = model(ReservaAsignacionModel::class);
 
+        // La mesa debe pertenecer a la sucursal activa
+        if (! $this->mesaEsDeSucursal((int) $json['mesa_id'], $sucursalId)) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'success' => false,
+                'error'   => 'Mesa no encontrada en esta sucursal.',
+            ]);
+        }
+
         $existente = $model->where('reserva_codigo', $json['reserva_codigo'])
+            ->where('sucursal_id', $sucursalId)
             ->where('fecha', $json['fecha'])
             ->first();
 
@@ -409,7 +419,7 @@ class ReservasController extends BaseController
         }
 
         $model = model(ReservaAsignacionModel::class);
-        $asignacion = $model->porCodigo($codigo);
+        $asignacion = $model->porCodigo($codigo, $sucursalId);
 
         // Sin mesa aún: crea registro de check-in para poder sumar pax (Arrived)
         if (! $asignacion) {
@@ -496,7 +506,7 @@ class ReservasController extends BaseController
         $json = $this->request->getJSON(true) ?? [];
         $codigo = trim((string) ($json['reserva_codigo'] ?? ''));
         $model = model(ReservaAsignacionModel::class);
-        $asignacion = $model->porCodigo($codigo);
+        $asignacion = $model->porCodigo($codigo, (int) (session()->get('sucursal_id') ?? 0));
 
         if (! $asignacion) {
             return $this->response->setStatusCode(422)->setJSON([
@@ -546,8 +556,9 @@ class ReservasController extends BaseController
     {
         $json = $this->request->getJSON(true) ?? [];
         $codigo = trim((string) ($json['reserva_codigo'] ?? ''));
+        $sucursalId = (int) (session()->get('sucursal_id') ?? 0);
         $model = model(ReservaAsignacionModel::class);
-        $asignacion = $model->porCodigo($codigo);
+        $asignacion = $model->porCodigo($codigo, $sucursalId);
 
         if (! $asignacion) {
             return $this->response->setStatusCode(404)->setJSON([
@@ -557,7 +568,6 @@ class ReservasController extends BaseController
         }
 
         // Si se sentó en Xetux: la cuenta debe estar cerrada en el POS y su consumo llega a la auditoría de OR
-        $sucursalId = (int) (session()->get('sucursal_id') ?? $asignacion['sucursal_id'] ?? 0);
         $consumo    = $this->enviarConsumoXetux($codigo, $sucursalId);
         if ($consumo['error'] !== null) {
             return $this->response->setStatusCode($consumo['status'])->setJSON([
@@ -718,10 +728,7 @@ class ReservasController extends BaseController
         }
 
         $asignacionModel = model(ReservaAsignacionModel::class);
-        $asignacion = $asignacionModel
-            ->where('reserva_codigo', $codigo)
-            ->orderBy('created_at', 'DESC')
-            ->first();
+        $asignacion = $asignacionModel->porCodigo($codigo, (int) (session()->get('sucursal_id') ?? 0));
 
         $clienteGuardado = false;
         $reservaGuardada = false;
@@ -1032,7 +1039,7 @@ class ReservasController extends BaseController
 
         // Estado local: sentados
         $asignacionModel = model(ReservaAsignacionModel::class);
-        $asignacion = $asignacionModel->porCodigo($codigo);
+        $asignacion = $asignacionModel->porCodigo($codigo, $sucursalId);
         if ($asignacion) {
             $asignacionModel->update($asignacion['id'], [
                 'estado_mesa' => 'ocupada',
@@ -1114,7 +1121,7 @@ class ReservasController extends BaseController
         $ordenModel->update($orden['id'], ['estatus' => 'cancelada']);
 
         $asignacionModel = model(ReservaAsignacionModel::class);
-        $asignacion = $asignacionModel->porCodigo($codigo);
+        $asignacion = $asignacionModel->porCodigo($codigo, $sucursalId);
         if ($asignacion) {
             $asignacionModel->update($asignacion['id'], [
                 'estado_mesa'  => 'liberada',
@@ -1209,7 +1216,7 @@ class ReservasController extends BaseController
 
         // Consumo registrado en OR: la reserva deja la mesa
         $asignacionModel = model(ReservaAsignacionModel::class);
-        $asignacion      = $asignacionModel->porCodigo($codigo);
+        $asignacion      = $asignacionModel->porCodigo($codigo, $sucursalId);
         if ($asignacion && ($asignacion['estado_mesa'] ?? '') !== 'liberada') {
             $asignacionModel->update($asignacion['id'], [
                 'estado_mesa'  => 'liberada',
@@ -1455,7 +1462,7 @@ class ReservasController extends BaseController
         }
 
         $mesa = model(MesaModel::class)->find($mesaId);
-        if (! $mesa) {
+        if (! $mesa || ! $this->mesaEsDeSucursal($mesaId, $sucursalId)) {
             return $this->response->setStatusCode(404)->setJSON([
                 'success' => false,
                 'error'   => 'Mesa no encontrada.',
@@ -1538,6 +1545,28 @@ class ReservasController extends BaseController
     private function generarCodigoWalkIn(): string
     {
         return 'WI-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+    }
+
+    /**
+     * La mesa pertenece a la sucursal: por su sucursal_id o, si no lo tiene
+     * (mesas creadas desde el editor del gerente), por la de su floorplan.
+     */
+    private function mesaEsDeSucursal(int $mesaId, int $sucursalId): bool
+    {
+        if ($mesaId <= 0 || $sucursalId <= 0) {
+            return false;
+        }
+        $mesa = model(MesaModel::class)->find($mesaId);
+        if (! $mesa) {
+            return false;
+        }
+        $mesaSucursal = (int) ($mesa['sucursal_id'] ?? 0);
+        if ($mesaSucursal === 0 && ! empty($mesa['floorplan_id'])) {
+            $floorplan    = model(FloorplanModel::class)->find((int) $mesa['floorplan_id']);
+            $mesaSucursal = (int) ($floorplan['sucursal_id'] ?? 0);
+        }
+
+        return $mesaSucursal === $sucursalId;
     }
 
     /** El rol administrador puede operar cualquier sucursal activa. */

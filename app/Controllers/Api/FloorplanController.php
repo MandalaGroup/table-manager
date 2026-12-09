@@ -3,15 +3,21 @@
 namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
+use App\Traits\GerenteAccessTrait;
 use App\Models\FloorplanModel;
 use App\Models\MesaModel;
 use App\Models\ReservaAsignacionModel;
 
 class FloorplanController extends BaseController
 {
+    use GerenteAccessTrait;
+
     public function activo()
     {
         $sucursalId = (int) ($this->request->getGet('sucursal_id') ?? session()->get('sucursal_id'));
+        if (! $this->sucursalPermitida($sucursalId)) {
+            return $this->response->setStatusCode(403)->setJSON(['error' => 'Sin acceso a esta sucursal.']);
+        }
         $ambienteId = $this->request->getGet('ambiente_id') ? (int) $this->request->getGet('ambiente_id') : null;
         $fecha      = $this->request->getGet('fecha') ?? date('Y-m-d');
 

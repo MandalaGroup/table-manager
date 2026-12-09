@@ -25,11 +25,14 @@ class ReservaAsignacionModel extends Model
             ->findAll();
     }
 
-    public function porCodigo(string $codigo): ?array
+    public function porCodigo(string $codigo, ?int $sucursalId = null): ?array
     {
-        return $this->where('reserva_codigo', $codigo)
-            ->orderBy('created_at', 'DESC')
-            ->first();
+        $this->where('reserva_codigo', $codigo);
+        if ($sucursalId !== null) {
+            $this->where('sucursal_id', $sucursalId);
+        }
+
+        return $this->orderBy('created_at', 'DESC')->first();
     }
 
     public function estadosMesas(int $sucursalId, string $fecha): array
