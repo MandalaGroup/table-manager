@@ -667,6 +667,88 @@
     opacity: 0.85;
 }
 
+.hostess-xetux-select optgroup {
+    font-weight: 600;
+}
+
+.hostess-xetux-aviso {
+    display: block;
+    margin-top: 0.35rem;
+    font-size: 0.8125rem;
+    color: #f0ad4e;
+}
+
+.hostess-xetux-reintentar {
+    font-size: 0.8125rem;
+}
+
+/* Orden abierta en Xetux: resumen de mesero y mesa */
+.hostess-xetux-asignado {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    background: rgba(52, 199, 89, 0.08);
+    border: 1px solid rgba(52, 199, 89, 0.35);
+    border-radius: 8px;
+}
+
+.hostess-xetux-asignado[hidden] {
+    display: none;
+}
+
+.hostess-xetux-asignado-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #34c759;
+}
+
+.hostess-xetux-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #34c759;
+    flex: none;
+}
+
+.hostess-xetux-asignado-hora {
+    margin-left: auto;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    opacity: 0.85;
+}
+
+.hostess-xetux-asignado-datos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    margin: 0.6rem 0 0;
+}
+
+.hostess-xetux-asignado-datos dt {
+    font-size: 0.75rem;
+    font-weight: 500;
+    opacity: 0.7;
+    margin: 0;
+}
+
+.hostess-xetux-asignado-datos dd {
+    margin: 0.1rem 0 0;
+    font-size: 1rem;
+    font-weight: 600;
+    word-break: break-word;
+}
+
+@media (max-width: 360px) {
+    .hostess-xetux-asignado-datos {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* Módulo Reservation Tags (SevenRooms) */
 .hostess-tags-module {
     display: block;

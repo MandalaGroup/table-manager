@@ -929,6 +929,12 @@ class ReservasController extends BaseController
             $pax = 1;
         }
 
+        // OR manda «Sin Registro» cuando no hay teléfono: solo se envía si trae dígitos
+        $telefonoCliente = trim((string) ($reserva['telefono'] ?? ''));
+        if (preg_match('/\d/', $telefonoCliente) !== 1) {
+            $telefonoCliente = '';
+        }
+
         $payloadCreate = [
             'stationCode'      => $cfg['station_code'],
             'reference'        => $codigo,
@@ -939,7 +945,7 @@ class ReservasController extends BaseController
                 'document'  => $codigo,
                 'firstName' => $firstName,
                 'lastName'  => $lastName,
-                'phone'     => (string) ($reserva['telefono'] ?? ''),
+                'phone'     => $telefonoCliente,
             ],
         ];
         $emailCliente = trim((string) ($reserva['email'] ?? ''));

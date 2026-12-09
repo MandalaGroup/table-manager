@@ -199,6 +199,7 @@ var HostessApp = (function () {
         $('#btnSentarXetux').on('click', sentarEnXetux);
         $('#btnCancelarXetux').on('click', cancelarXetux);
         $('#btnCerrarCuentaXetux').on('click', cerrarCuentaXetux);
+        $('#btnRecargarXetux').on('click', function () { cargarCatalogosXetux(true); });
 
         initFiltrosUbicacion();
         abrirReservaDesdeQuery();
@@ -472,8 +473,8 @@ var HostessApp = (function () {
 
         xetuxOrdenActiva = xetuxOrden || null;
         aplicarEstadoXetux();
-        if (!xetuxCatalogoCargado) {
-            cargarCatalogosXetux();
+        if (!(xetuxOrdenActiva && xetuxOrdenActiva.estatus === 'activa')) {
+            cargarCatalogosXetux(false);
         }
 
         document.getElementById('panelDetalle').hidden = false;
@@ -711,58 +712,146 @@ var HostessApp = (function () {
         });
     }
 
-    function cargarCatalogosXetux() {
+    /**
+     * Carga meseros y mesas disponibles en Xetux. Se vuelve a consultar al abrir
+     * una reserva sin orden (la disponibilidad cambia con cada mesa que se sienta).
+     */
+    var xetuxCatalogoCargadoEn = 0;
+    var xetuxCatalogoCargando = false;
+    var XETUX_CATALOGO_TTL = 60000;
+
+    function avisoXetux(selector, texto) {
+        var $a = $(selector);
+        if (texto) { $a.text(texto).removeAttr('hidden'); } else { $a.attr('hidden', true).text(''); }
+    }
+
+    function pedirCatalogoXetux(url) {
+        return fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (r) {
+                return r.json().catch(function () { return null; }).then(function (data) {
+                    if (r.ok && data && data.success) {
+                        return { items: Array.isArray(data.items) ? data.items : [], error: null };
+                    }
+                    return { items: [], error: (data && data.error) || ('Xetux no respondió (HTTP ' + r.status + ').') };
+                });
+            })
+            .catch(function () {
+                return { items: [], error: 'Sin conexión con Xetux.' };
+            });
+    }
+
+    function cargarCatalogosXetux(forzar) {
         if (!config.xetuxMeserosUrl || !config.xetuxMesasUrl) return;
+        if (xetuxCatalogoCargando) return;
+        if (!forzar && xetuxCatalogoCargado && (Date.now() - xetuxCatalogoCargadoEn) < XETUX_CATALOGO_TTL) return;
 
-        fetch(config.xetuxMeserosUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                var $sel = $('#selectMeseroXetux').empty().append('<option value="">— Seleccionar —</option>');
-                if (data.success && data.items) {
-                    data.items.forEach(function (it) {
-                        $sel.append($('<option></option>').val(it.id).text(it.label));
+        xetuxCatalogoCargando = true;
+        var $mesero = $('#selectMeseroXetux');
+        var $mesa = $('#selectMesaXetux');
+        var meseroPrevio = $mesero.val();
+        var mesaPrevia = $mesa.val();
+        $mesero.prop('disabled', true).empty().append('<option value="">Cargando meseros…</option>');
+        $mesa.prop('disabled', true).empty().append('<option value="">Cargando mesas…</option>');
+        avisoXetux('#avisoMeseroXetux', '');
+        avisoXetux('#avisoMesaXetux', '');
+        $('#btnRecargarXetux').attr('hidden', true);
+
+        Promise.all([pedirCatalogoXetux(config.xetuxMeserosUrl), pedirCatalogoXetux(config.xetuxMesasUrl)])
+            .then(function (res) {
+                var meseros = res[0];
+                var mesas = res[1];
+
+                $mesero.empty();
+                if (meseros.items.length) {
+                    $mesero.append('<option value="">— Selecciona mesero —</option>');
+                    meseros.items.forEach(function (it) {
+                        $mesero.append($('<option></option>').val(it.id).text(it.label));
                     });
+                } else {
+                    $mesero.append('<option value="">Sin meseros disponibles</option>');
+                    avisoXetux('#avisoMeseroXetux', meseros.error || 'No hay meseros con turno abierto en el POS.');
                 }
-                $sel.prop('disabled', false);
-            })
-            .catch(function () {
-                $('#selectMeseroXetux').prop('disabled', false);
-            });
 
-        fetch(config.xetuxMesasUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                var $sel = $('#selectMesaXetux').empty().append('<option value="">— Seleccionar —</option>');
-                if (data.success && data.items) {
-                    data.items.forEach(function (it) {
-                        $sel.append($('<option></option>').val(it.id).text(it.label));
+                $mesa.empty();
+                if (mesas.items.length) {
+                    $mesa.append('<option value="">— Selecciona mesa —</option>');
+                    // Agrupa por ambiente (SALON 1, SALON 2…): los números de mesa se repiten entre ambientes
+                    var grupos = {};
+                    var orden = [];
+                    mesas.items.forEach(function (it) {
+                        var amb = it.environment || 'Sin ambiente';
+                        if (!grupos[amb]) { grupos[amb] = []; orden.push(amb); }
+                        grupos[amb].push(it);
                     });
+                    orden.forEach(function (amb) {
+                        var $g = $('<optgroup></optgroup>').attr('label', amb);
+                        grupos[amb].forEach(function (it) {
+                            var texto = it.space_number ? ('Mesa ' + it.space_number) : it.label;
+                            $g.append($('<option></option>').val(it.id).text(texto)
+                                .attr('data-ambiente', amb));
+                        });
+                        $mesa.append($g);
+                    });
+                } else {
+                    $mesa.append('<option value="">Sin mesas disponibles</option>');
+                    avisoXetux('#avisoMesaXetux', mesas.error || 'Todas las mesas están ocupadas en el POS.');
                 }
-                $sel.prop('disabled', false);
-            })
-            .catch(function () {
-                $('#selectMesaXetux').prop('disabled', false);
-            });
 
-        xetuxCatalogoCargado = true;
+                if (meseroPrevio) $mesero.val(meseroPrevio);
+                if (mesaPrevia) $mesa.val(mesaPrevia);
+                $mesero.prop('disabled', !meseros.items.length);
+                $mesa.prop('disabled', !mesas.items.length);
+                $('#btnRecargarXetux').attr('hidden', !(meseros.error || mesas.error || !meseros.items.length || !mesas.items.length));
+
+                xetuxCatalogoCargado = true;
+                xetuxCatalogoCargadoEn = Date.now();
+            })
+            .then(function () {
+                xetuxCatalogoCargando = false;
+                aplicarEstadoXetux();
+            });
+    }
+
+    /** Datos legibles de la orden (nombres que devolvió Xetux al crearla). */
+    function datosOrdenXetux(orden) {
+        var resp = orden.payload_response_json;
+        if (typeof resp === 'string') {
+            try { resp = JSON.parse(resp); } catch (e) { resp = null; }
+        }
+        var d = (resp && resp.data) ? resp.data : (resp || {});
+
+        var mesero = d.openOrderUserName || '';
+        if (!mesero && orden.waiter_id) {
+            var $opt = $('#selectMeseroXetux option[value="' + orden.waiter_id + '"]');
+            mesero = $opt.length ? $opt.text().replace(/\s*\(.*\)\s*$/, '') : ('Mesero #' + orden.waiter_id);
+        }
+
+        var mesa = d.spaceName ? ('Mesa ' + d.spaceName) : '';
+        if (d.environmentName) mesa += (mesa ? ' · ' : '') + d.environmentName;
+        if (!mesa && orden.space_id) mesa = 'Espacio #' + orden.space_id;
+
+        var hora = '';
+        var m = String(d.openingDatetime || '').match(/T(\d{2}:\d{2})/);
+        if (m) hora = 'desde ' + m[1];
+
+        return { mesero: mesero || '—', mesa: mesa || '—', hora: hora };
     }
 
     function aplicarEstadoXetux() {
         var activa = xetuxOrdenActiva && xetuxOrdenActiva.estatus === 'activa';
         $('#btnSentarXetux').prop('hidden', !!activa);
         $('#detalleXetuxPostSentar').prop('hidden', !activa);
-        $('#selectMeseroXetux, #selectMesaXetux').prop('disabled', !!activa);
+        $('#detalleXetuxSeleccion').prop('hidden', !!activa);
+        $('#detalleXetuxAsignado').prop('hidden', !activa);
 
         if (activa) {
+            var datos = datosOrdenXetux(xetuxOrdenActiva);
+            $('#xetuxAsignadoMesero').text(datos.mesero);
+            $('#xetuxAsignadoMesa').text(datos.mesa);
+            $('#xetuxAsignadoHora').text(datos.hora);
             var meta = 'Orden Xetux: ' + (xetuxOrdenActiva.order_id || '—') +
                 ' · Suborden: ' + (xetuxOrdenActiva.suborder_id || '—');
             $('#detalleXetuxMeta').text(meta).removeAttr('hidden');
-            if (xetuxOrdenActiva.waiter_id) {
-                $('#selectMeseroXetux').val(String(xetuxOrdenActiva.waiter_id));
-            }
-            if (xetuxOrdenActiva.space_id) {
-                $('#selectMesaXetux').val(String(xetuxOrdenActiva.space_id));
-            }
         } else {
             $('#detalleXetuxMeta').attr('hidden', true).text('');
         }
@@ -817,6 +906,7 @@ var HostessApp = (function () {
                     alert('Orden creada, pero prepago: ' + result.data.prepago_warning);
                 }
                 xetuxOrdenActiva = result.data.xetux_orden || null;
+                xetuxCatalogoCargadoEn = 0; // la mesa ya no está libre: recargar al abrir otra reserva
                 aplicarEstadoXetux();
                 if (result.data.asignacion && reservaSeleccionada) {
                     cacheAsignaciones[reservaSeleccionada.codigo] = result.data.asignacion;
@@ -836,6 +926,7 @@ var HostessApp = (function () {
         postCheckin(config.xetuxCancelarUrl, { reserva_codigo: reservaSeleccionada.codigo }, function () {
             xetuxOrdenActiva = null;
             aplicarEstadoXetux();
+            cargarCatalogosXetux(true);
         });
     }
 

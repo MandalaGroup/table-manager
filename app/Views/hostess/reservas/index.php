@@ -158,17 +158,38 @@
         </button>
 
         <div class="hostess-xetux-block" id="detalleXetuxBlock">
-            <div class="form-group mb-2">
-                <label for="selectMeseroXetux">Mesero</label>
-                <select id="selectMeseroXetux" class="form-control hostess-xetux-select" disabled>
-                    <option value="">—</option>
-                </select>
+            <!-- Ya sentada: resumen de la orden abierta en Xetux -->
+            <div class="hostess-xetux-asignado" id="detalleXetuxAsignado" hidden>
+                <div class="hostess-xetux-asignado-head">
+                    <span class="hostess-xetux-dot" aria-hidden="true"></span>
+                    <span>Cuenta abierta en Xetux</span>
+                    <span class="hostess-xetux-asignado-hora" id="xetuxAsignadoHora"></span>
+                </div>
+                <dl class="hostess-xetux-asignado-datos">
+                    <div><dt>Mesero</dt><dd id="xetuxAsignadoMesero">—</dd></div>
+                    <div><dt>Mesa</dt><dd id="xetuxAsignadoMesa">—</dd></div>
+                </dl>
             </div>
-            <div class="form-group mb-3">
-                <label for="selectMesaXetux">Mesa</label>
-                <select id="selectMesaXetux" class="form-control hostess-xetux-select" disabled>
-                    <option value="">—</option>
-                </select>
+
+            <!-- Antes de sentar: elegir mesero y mesa -->
+            <div id="detalleXetuxSeleccion">
+                <div class="form-group mb-2">
+                    <label for="selectMeseroXetux">Mesero</label>
+                    <select id="selectMeseroXetux" class="form-control hostess-xetux-select" disabled>
+                        <option value="">Cargando meseros…</option>
+                    </select>
+                    <small class="hostess-xetux-aviso" id="avisoMeseroXetux" hidden></small>
+                </div>
+                <div class="form-group mb-3">
+                    <label for="selectMesaXetux">Mesa</label>
+                    <select id="selectMesaXetux" class="form-control hostess-xetux-select" disabled>
+                        <option value="">Cargando mesas…</option>
+                    </select>
+                    <small class="hostess-xetux-aviso" id="avisoMesaXetux" hidden></small>
+                </div>
+                <button type="button" class="btn btn-link btn-sm p-0 mb-2 hostess-xetux-reintentar" id="btnRecargarXetux" hidden>
+                    Volver a cargar meseros y mesas
+                </button>
             </div>
             <button type="button" class="btn btn-primary btn-block mb-2" id="btnSentarXetux">SENTAR</button>
             <div id="detalleXetuxPostSentar" hidden>
