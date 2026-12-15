@@ -222,6 +222,14 @@ $volverUrl = $modo === 'admin'
                     </select>
                 </div>
 
+                <div class="fp-details-field">
+                    <label for="detXetux">Mesa en Xetux</label>
+                    <select id="detXetux" class="fp-details-input">
+                        <option value="">— Sin ligar —</option>
+                    </select>
+                    <small class="fp-details-hint" id="detXetuxHint">Al sentar en Xetux, la reserva aparece en esta mesa del plano.</small>
+                </div>
+
                 <div class="fp-details-row">
                     <div class="fp-details-field">
                         <label for="detMin">Cover Mín</label>
@@ -291,6 +299,7 @@ $volverUrl = $modo === 'admin'
         inventario: <?= json_encode($inventario ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
         ambientes: <?= json_encode($ambientes, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
         ambientesDisponibles: <?= json_encode($ambientesDisponibles ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+        xetuxMesasUrl: '<?= $modo === 'gerente' ? base_url("gerente/floorplan/{$floorplan['id']}/xetux-mesas") : base_url("admin/floorplan/{$floorplan['id']}/xetux-mesas") ?>',
         ambientesUrl: '<?= $modo === 'gerente' ? base_url("gerente/floorplan/{$floorplan['id']}/ambientes") : base_url("admin/floorplan/{$floorplan['id']}/ambientes") ?>',
         csrfToken: '<?= csrf_hash() ?>',
         csrfHeader: '<?= config('Security')->headerName ?>',

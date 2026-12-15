@@ -14,6 +14,7 @@ class MesaModel extends Model
     protected $allowedFields    = [
         'ambiente_id', 'sucursal_id', 'floorplan_id', 'numero', 'pax', 'minimo', 'maximo',
         'estatus', 'forma', 'pos_x', 'pos_y', 'ancho', 'alto', 'rotacion', 'fabric_id',
+        'xetux_space_id', 'xetux_space_label',
     ];
     protected $useTimestamps = true;
     protected $deletedField  = 'deleted_at';
@@ -36,6 +37,47 @@ class MesaModel extends Model
             ->orderBy('tm_mesas.ambiente_id', 'ASC')
             ->orderBy('tm_mesas.numero', 'ASC')
             ->findAll();
+    }
+
+    /** Mesa del plano ligada a una mesa (space) de Xetux en la sucursal. */
+    public function porXetuxSpace(int $sucursalId, int $spaceId): ?array
+    {
+        if ($sucursalId <= 0 || $spaceId <= 0) {
+            return null;
+        }
+
+        return $this->where('sucursal_id', $sucursalId)
+            ->where('xetux_space_id', $spaceId)
+            ->orderBy('floorplan_id IS NULL', 'ASC', false)
+            ->orderBy('id', 'DESC')
+            ->first();
+    }
+
+    /**
+     * Liga (o desliga con $spaceId null) la mesa con su mesa de Xetux. Una mesa de
+     * Xetux solo puede estar ligada a una mesa del plano por sucursal: si otra la
+     * tenía, se le quita.
+     */
+    public function ligarXetux(int $mesaId, int $sucursalId, ?int $spaceId, ?string $label): void
+    {
+        if ($mesaId <= 0) {
+            return;
+        }
+        $spaceId = $spaceId !== null && $spaceId > 0 ? $spaceId : null;
+        $label   = $spaceId !== null ? mb_substr(trim((string) $label), 0, 100) : null;
+
+        if ($spaceId !== null && $sucursalId > 0) {
+            $this->where('sucursal_id', $sucursalId)
+                ->where('xetux_space_id', $spaceId)
+                ->where('id !=', $mesaId)
+                ->set(['xetux_space_id' => null, 'xetux_space_label' => null])
+                ->update();
+        }
+
+        $this->update($mesaId, [
+            'xetux_space_id'    => $spaceId,
+            'xetux_space_label' => $label !== '' ? $label : null,
+        ]);
     }
 
     public function porFloorplan(int $floorplanId): array

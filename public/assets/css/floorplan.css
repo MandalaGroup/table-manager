@@ -1270,3 +1270,21 @@
 .fp-embed .fp-amb-pop {
     position: absolute;
 }
+
+/* Liga de la mesa con su mesa del POS (Xetux) */
+.fp-ti-xetux {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(143, 174, 157, 0.18);
+    color: #8FAE9D;
+}
+
+.fp-details-hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 11px;
+    color: rgba(235, 235, 245, 0.55);
+}

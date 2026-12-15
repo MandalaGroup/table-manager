@@ -4,7 +4,7 @@
 (function () {
     'use strict';
 
-    var EDITOR_BUILD = 'B23-ambientes';
+    var EDITOR_BUILD = 'B24-xetux';
 
     var canvas, history = [], historyIndex = -1;
     var tableCounter = 100;
@@ -20,6 +20,7 @@
     var panActivo = false;
     var panInicio = null;
     var ambienteActivo = null;
+    var xetuxCatalogo = null; // [{id, label}] mesas de Xetux de la sucursal (null = sin cargar o sin Xetux)
     var OPACIDAD_ATENUADA = 0.3;
 
     /** Escapa texto que viene de datos (nombres de cliente, números de mesa) antes de meterlo en HTML. */
@@ -64,10 +65,11 @@
         bindGerentePanel();
         bindDetalles();
         bindAmbientes();
+        bindXetux();
+        cargarCatalogoXetux();
         applyZoom(parseFloat(document.getElementById('zoomSelect').value));
 
-        console.log('[FloorPlan] editor build:', EDITOR_BUILD);
-        setSaveStatus('build ' + EDITOR_BUILD);
+        setSaveStatus('');
     }
 
     /**
@@ -166,9 +168,12 @@
         canvas.getObjects().forEach(function (obj) {
             if (!obj.mesaData) return;
 
+            // Primero por fabric_id: los números se repiten entre salones (p. ej. mesa 1 de SALON 1 y de SALON 2)
             var match = FLOORPLAN.mesas.find(function (m) {
-                return m.fabric_id === obj.mesaData.fabric_id
-                    || m.numero === obj.mesaData.numero;
+                return obj.mesaData.fabric_id && m.fabric_id === obj.mesaData.fabric_id;
+            }) || FLOORPLAN.mesas.find(function (m) {
+                return String(m.numero) === String(obj.mesaData.numero)
+                    && String(m.ambiente_id || '') === String(obj.mesaData.ambiente_id || '');
             });
 
             if (match) {
@@ -178,6 +183,8 @@
                 obj.mesaData.minimo = match.minimo;
                 obj.mesaData.maximo = match.maximo;
                 obj.mesaData.ambiente_id = match.ambiente_id;
+                obj.mesaData.xetux_space_id = match.xetux_space_id ? parseInt(match.xetux_space_id, 10) : null;
+                obj.mesaData.xetux_space_label = match.xetux_space_label || null;
                 if (!obj.mesaData.fabric_id) {
                     obj.mesaData.fabric_id = match.fabric_id;
                 }
@@ -192,8 +199,8 @@
             FLOORPLAN.mesas.push(nueva);
 
             canvas.getObjects().forEach(function (obj) {
-                if (!obj.mesaData) return;
-                if (obj.mesaData.fabric_id === nueva.fabric_id || obj.mesaData.numero === nueva.numero) {
+                if (!obj.mesaData || obj.mesaData.id) return;
+                if (obj.mesaData.fabric_id === nueva.fabric_id) {
                     obj.mesaData.id = nueva.id;
                     obj.mesaData.fabric_id = nueva.fabric_id;
                 }
@@ -936,6 +943,7 @@
         if (size) size.value = sizeKeyDe(obj);
 
         marcarFormaActiva(formaDe(obj));
+        llenarSelectXetux(d);
         panel.hidden = false;
 
         if (FLOORPLAN.gerenteMode && d.id) {
@@ -1457,7 +1465,8 @@
             var d = obj.mesaData || {};
             var div = document.createElement('div');
             div.className = 'fp-table-item' + (active === obj ? ' selected' : '');
-            div.innerHTML = '<span>' + escHtml(d.numero || '?') + '</span><span class="text-muted">' + escHtml(d.minimo || 2) + '–' + escHtml(d.maximo || 6) + '</span>';
+            div.innerHTML = '<span>' + escHtml(d.numero || '?') + '</span><span class="text-muted">' + escHtml(d.minimo || 2) + '–' + escHtml(d.maximo || 6) + '</span>'
+                + (d.xetux_space_id ? '<span class="fp-ti-xetux" title="Ligada a la mesa de Xetux ' + escHtml(d.xetux_space_label || '') + '">POS</span>' : '');
             div.addEventListener('click', function () {
                 canvas.setActiveObject(obj);
                 canvas.renderAll();
@@ -1488,6 +1497,120 @@
                 list.appendChild(div);
             });
         }
+
+        // Mesas que existen en Xetux y todavía no tienen mesa en el plano:
+        // se dan de alta primero en el POS y aquí solo se colocan.
+        var xetuxLibres = xetuxSinMesa(colocadas);
+        if (xetuxLibres.length) {
+            var headerX = document.createElement('div');
+            headerX.className = 'fp-table-list-subheader';
+            headerX.textContent = 'Mesas de Xetux sin colocar (' + xetuxLibres.length + ')';
+            list.appendChild(headerX);
+
+            xetuxLibres.forEach(function (sp) {
+                var div = document.createElement('div');
+                div.className = 'fp-table-item fp-table-item--available';
+                div.innerHTML = '<span>' + escHtml(sp.label) + '</span>'
+                    + '<span class="fp-table-add" title="Colocar en el plano">+</span>';
+                div.title = 'Colocar la mesa ' + sp.label + ' de Xetux en el plano';
+                div.addEventListener('click', function () {
+                    placeInventoryMesa({
+                        numero: String(sp.label).split(' · ')[0],
+                        minimo: 2,
+                        maximo: 4,
+                        pax: 4,
+                        ambiente_id: ambienteActivo,
+                        xetux_space_id: sp.id,
+                        xetux_space_label: sp.label
+                    });
+                    autoGuardar();
+                });
+                list.appendChild(div);
+            });
+        }
+    }
+
+    /* ----- Liga con las mesas del POS (Xetux) ----- */
+
+    /** Space ids de Xetux ya ligados a alguna mesa (colocada o del inventario), salvo la indicada. */
+    function spacesLigados(excepto) {
+        var usados = {};
+        var colocadas = {};
+        canvas.getObjects().forEach(function (o) {
+            if (!o.mesaData) return;
+            if (o.mesaData.id) colocadas[String(o.mesaData.id)] = true;
+            if (o.mesaData !== excepto && o.mesaData.xetux_space_id) {
+                usados[String(o.mesaData.xetux_space_id)] = true;
+            }
+        });
+        // Del inventario solo cuentan las mesas que no están en el lienzo (las del lienzo mandan)
+        (FLOORPLAN.inventario || []).forEach(function (m) {
+            if (m.xetux_space_id && !(m.id && colocadas[String(m.id)])) {
+                usados[String(m.xetux_space_id)] = true;
+            }
+        });
+        return usados;
+    }
+
+    function xetuxSinMesa() {
+        if (!xetuxCatalogo || !xetuxCatalogo.length) return [];
+        var usados = spacesLigados(null);
+        return xetuxCatalogo.filter(function (sp) { return !usados[String(sp.id)]; });
+    }
+
+    function cargarCatalogoXetux() {
+        if (!FLOORPLAN.xetuxMesasUrl) return;
+        fetch(FLOORPLAN.xetuxMesasUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (!data || !data.success) {
+                    xetuxCatalogo = null;
+                    var hint = document.getElementById('detXetuxHint');
+                    if (hint && data && data.error) hint.textContent = 'Xetux: ' + data.error;
+                    return;
+                }
+                xetuxCatalogo = data.mesas || [];
+                refreshTableList();
+                if (detallesObj) llenarSelectXetux(detallesObj.mesaData || {});
+            })
+            .catch(function () { xetuxCatalogo = null; });
+    }
+
+    /** Opciones: la liga actual + las mesas de Xetux libres que no usa otra mesa del plano. */
+    function llenarSelectXetux(d) {
+        var sel = document.getElementById('detXetux');
+        if (!sel) return;
+        var usados = spacesLigados(d);
+        var html = '<option value="">— Sin ligar —</option>';
+        var actual = d.xetux_space_id ? String(d.xetux_space_id) : '';
+        var vistos = {};
+        if (actual) {
+            html += '<option value="' + escHtml(actual) + '">' + escHtml(d.xetux_space_label || ('Espacio #' + actual)) + '</option>';
+            vistos[actual] = true;
+        }
+        (xetuxCatalogo || []).forEach(function (sp) {
+            var id = String(sp.id);
+            if (vistos[id] || usados[id]) return;
+            vistos[id] = true;
+            html += '<option value="' + escHtml(id) + '">' + escHtml(sp.label) + '</option>';
+        });
+        sel.innerHTML = html;
+        sel.value = actual;
+        sel.disabled = !xetuxCatalogo && !actual;
+    }
+
+    function bindXetux() {
+        var sel = document.getElementById('detXetux');
+        if (!sel) return;
+        sel.addEventListener('change', function () {
+            if (!detallesObj || !detallesObj.mesaData) return;
+            var id = parseInt(sel.value, 10) || null;
+            var opt = sel.options[sel.selectedIndex];
+            detallesObj.mesaData.xetux_space_id = id;
+            detallesObj.mesaData.xetux_space_label = id ? (opt ? opt.textContent : null) : null;
+            refreshTableList();
+            autoGuardar();
+        });
     }
 
     /** Inventario de la sucursal que no está colocado en el canvas. */
@@ -1545,6 +1668,8 @@
         group.mesaData.forma = esCircular ? 'circle' : 'rect';
         group.mesaData.ambiente_id = ambienteId;
         group.mesaData.fabric_id = fabricId;
+        group.mesaData.xetux_space_id = mesa.xetux_space_id ? parseInt(mesa.xetux_space_id, 10) : null;
+        group.mesaData.xetux_space_label = mesa.xetux_space_label || null;
 
         group.set({
             left: 380 + Math.random() * 240,
@@ -1577,7 +1702,9 @@
                     ancho: obj.width * obj.scaleX,
                     alto: obj.height * obj.scaleY,
                     rotacion: obj.angle || 0,
-                    fabric_id: d.fabric_id || ('fab_' + Date.now())
+                    fabric_id: d.fabric_id || ('fab_' + Date.now()),
+                    xetux_space_id: d.xetux_space_id || null,
+                    xetux_space_label: d.xetux_space_id ? (d.xetux_space_label || null) : null
                 };
             });
     }

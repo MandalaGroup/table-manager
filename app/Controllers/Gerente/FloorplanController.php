@@ -222,13 +222,31 @@ class FloorplanController extends BaseController
     /**
      * Guarda canvas completo. Mesas existentes: no cambia número; reservas intactas por mesa_id.
      */
+    /** Mesas de Xetux de la sucursal del plano, para ligarlas desde el editor. */
+    public function xetuxMesas(int $floorplanId)
+    {
+        if (! $this->floorplanPermitido($floorplanId)) {
+            return $this->response->setStatusCode(403)->setJSON(['success' => false, 'error' => 'Acceso denegado']);
+        }
+        $floorplan = model(FloorplanModel::class)->find($floorplanId);
+        $xetux     = new \App\Services\XetuxApiService();
+        $mesas     = $xetux->catalogoMesasPlano((int) $floorplan['sucursal_id']);
+
+        return $this->response->setJSON([
+            'success' => $mesas !== null,
+            'mesas'   => $mesas ?? [],
+            'error'   => $mesas === null ? ($xetux->obtenerUltimoError() ?? 'No se pudo consultar Xetux.') : null,
+        ]);
+    }
+
     public function guardar(int $floorplanId)
     {
         if (! $this->floorplanPermitido($floorplanId)) {
             return $this->response->setStatusCode(403)->setJSON(['error' => 'Acceso denegado']);
         }
 
-        $json = $this->request->getJSON(true);
+        $floorplan = model(FloorplanModel::class)->find($floorplanId);
+        $json      = $this->request->getJSON(true);
 
         if (! isset($json['canvas']) || ! is_array($json['mesas'] ?? null)) {
             return $this->response->setStatusCode(422)->setJSON(['error' => 'Datos inválidos']);
@@ -270,6 +288,14 @@ class FloorplanController extends BaseController
                     'forma'        => $mesaData['forma'] ?? $existente['forma'],
                     'floorplan_id' => $floorplanId,
                 ]);
+                if (array_key_exists('xetux_space_id', $mesaData)) {
+                    $mesaModel->ligarXetux(
+                        (int) $mesaData['id'],
+                        (int) $floorplan['sucursal_id'],
+                        isset($mesaData['xetux_space_id']) ? (int) $mesaData['xetux_space_id'] : null,
+                        $mesaData['xetux_space_label'] ?? null
+                    );
+                }
             } else {
                 if (empty($mesaData['ambiente_id']) || empty($mesaData['numero'])) {
                     continue;
@@ -278,6 +304,7 @@ class FloorplanController extends BaseController
                 $fabricId = $mesaData['fabric_id'] ?? ('fab_' . uniqid());
                 $nuevoId  = $mesaModel->insert([
                     'ambiente_id'  => $mesaData['ambiente_id'],
+                    'sucursal_id'  => $floorplan['sucursal_id'],
                     'floorplan_id' => $floorplanId,
                     'numero'       => $mesaData['numero'],
                     'pax'          => $mesaData['pax'],
@@ -292,6 +319,14 @@ class FloorplanController extends BaseController
                     'rotacion'     => $mesaData['rotacion'] ?? 0,
                     'fabric_id'    => $fabricId,
                 ]);
+                if (! empty($mesaData['xetux_space_id']) && $nuevoId) {
+                    $mesaModel->ligarXetux(
+                        (int) $nuevoId,
+                        (int) $floorplan['sucursal_id'],
+                        (int) $mesaData['xetux_space_id'],
+                        $mesaData['xetux_space_label'] ?? null
+                    );
+                }
 
                 $mesasNuevas[] = [
                     'id'        => $nuevoId,

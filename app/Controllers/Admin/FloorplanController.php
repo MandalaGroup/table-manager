@@ -204,6 +204,23 @@ class FloorplanController extends BaseController
         return redirect()->to("/admin/floorplan/{$id}/editor")->with('success', 'FloorPlan creado.');
     }
 
+    /** Mesas de Xetux de la sucursal del plano, para ligarlas desde el editor. */
+    public function xetuxMesas(int $floorplanId)
+    {
+        $floorplan = model(FloorplanModel::class)->find($floorplanId);
+        if (! $floorplan) {
+            return $this->response->setStatusCode(404)->setJSON(['success' => false, 'error' => 'No encontrado']);
+        }
+        $xetux     = new \App\Services\XetuxApiService();
+        $mesas     = $xetux->catalogoMesasPlano((int) $floorplan['sucursal_id']);
+
+        return $this->response->setJSON([
+            'success' => $mesas !== null,
+            'mesas'   => $mesas ?? [],
+            'error'   => $mesas === null ? ($xetux->obtenerUltimoError() ?? 'No se pudo consultar Xetux.') : null,
+        ]);
+    }
+
     public function guardar(int $floorplanId)
     {
         $floorplan = model(FloorplanModel::class)->find($floorplanId);
@@ -217,18 +234,6 @@ class FloorplanController extends BaseController
         if (! isset($json['canvas']) || ! is_array($json['mesas'] ?? null)) {
             return $this->response->setStatusCode(422)->setJSON(['error' => 'Datos inválidos']);
         }
-
-        // DEBUG TEMPORAL: registrar qué objetos llegan en el canvas.
-        $objs   = $json['canvas']['objects'] ?? [];
-        $resumen = [];
-        foreach ($objs as $o) {
-            $k = ($o['objectType'] ?? ('type:' . ($o['type'] ?? '?')));
-            $resumen[$k] = ($resumen[$k] ?? 0) + 1;
-        }
-        log_message('info', '[FP-DEBUG] guardar fp=' . $floorplanId
-            . ' build=' . ($json['build'] ?? 'SIN-BUILD(JS-viejo)')
-            . ' total_objs=' . count($objs)
-            . ' resumen=' . json_encode($resumen));
 
         $datosFloorplan = ['canvas_json' => json_encode($json['canvas'])];
 
@@ -247,7 +252,13 @@ class FloorplanController extends BaseController
 
         foreach ($json['mesas'] as $mesaData) {
             if (! empty($mesaData['id'])) {
-                $mesaModel->update($mesaData['id'], [
+                $existente = $mesaModel->find($mesaData['id']);
+                // Solo mesas de la sucursal de este floorplan
+                if (! $existente || ((int) ($existente['sucursal_id'] ?? 0) !== 0
+                    && (int) $existente['sucursal_id'] !== (int) $floorplan['sucursal_id'])) {
+                    continue;
+                }
+                $cambios = [
                     'pos_x'     => $mesaData['pos_x'],
                     'pos_y'     => $mesaData['pos_y'],
                     'ancho'     => $mesaData['ancho'],
@@ -259,7 +270,24 @@ class FloorplanController extends BaseController
                     'pax'       => $mesaData['pax'],
                     'forma'     => $mesaData['forma'] ?? 'rectangular',
                     'floorplan_id' => $floorplanId,
-                ]);
+                ];
+                // El admin puede renombrar la mesa y cambiarle el ambiente desde el panel
+                $numero = trim((string) ($mesaData['numero'] ?? ''));
+                if ($numero !== '') {
+                    $cambios['numero'] = mb_substr($numero, 0, 20);
+                }
+                if (! empty($mesaData['ambiente_id'])) {
+                    $cambios['ambiente_id'] = (int) $mesaData['ambiente_id'];
+                }
+                $mesaModel->update($mesaData['id'], $cambios);
+                if (array_key_exists('xetux_space_id', $mesaData)) {
+                    $mesaModel->ligarXetux(
+                        (int) $mesaData['id'],
+                        (int) $floorplan['sucursal_id'],
+                        isset($mesaData['xetux_space_id']) ? (int) $mesaData['xetux_space_id'] : null,
+                        $mesaData['xetux_space_label'] ?? null
+                    );
+                }
             } else {
                 $fabricId = $mesaData['fabric_id'] ?? ('fab_' . uniqid());
                 $nuevoId  = $mesaModel->insert([
@@ -279,6 +307,14 @@ class FloorplanController extends BaseController
                     'rotacion'     => $mesaData['rotacion'] ?? 0,
                     'fabric_id'    => $fabricId,
                 ]);
+                if (! empty($mesaData['xetux_space_id']) && $nuevoId) {
+                    $mesaModel->ligarXetux(
+                        (int) $nuevoId,
+                        (int) $floorplan['sucursal_id'],
+                        (int) $mesaData['xetux_space_id'],
+                        $mesaData['xetux_space_label'] ?? null
+                    );
+                }
 
                 // Devuelve el id para que el editor lo vincule y no se duplique
                 // en el siguiente autoguardado.

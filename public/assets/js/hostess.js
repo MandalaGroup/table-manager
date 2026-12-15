@@ -818,9 +818,7 @@ var HostessApp = (function () {
     /** Datos legibles de la orden (nombres que devolvió Xetux al crearla). */
     /** Mesa del plano de table-manager si la hay; si no, la mesa abierta en Xetux. */
     function htmlCeldaMesa(codigo, asig) {
-        if (asig && asig.mesa_numero != null && asig.mesa_numero !== '') {
-            return '#' + escapeHtml(String(asig.mesa_numero));
-        }
+        // Con orden de Xetux manda su mesa (y el gris de cuenta cerrada); si no, la del plano
         var mx = codigo ? cacheMesasXetux[codigo] : null;
         if (mx && mx.mesa) {
             if (mx.cerrada) {
@@ -829,6 +827,9 @@ var HostessApp = (function () {
             }
             return '<span class="hostess-mesa-xetux" title="Mesa en el POS (Xetux)">' +
                 escapeHtml(mx.mesa) + '</span>';
+        }
+        if (asig && asig.mesa_numero != null && asig.mesa_numero !== '') {
+            return '#' + escapeHtml(String(asig.mesa_numero));
         }
         return '—';
     }
@@ -893,14 +894,14 @@ var HostessApp = (function () {
             .toggleClass('is-cerrada', cerrada);
 
         if (reservaSeleccionada) {
-            var asigSel = cacheAsignaciones[reservaSeleccionada.codigo] || null;
-            var tieneMesaPlano = !!(asigSel && asigSel.mesa_id && asigSel.mesa_numero != null && asigSel.mesa_numero !== '');
-            if (!tieneMesaPlano) {
-                var textoMesa = activa ? etiquetaMesaXetux(xetuxOrdenActiva)
-                    : (cerrada ? etiquetaMesaXetux(xetuxOrdenActiva) + ' · cerrada' : '');
+            if (conOrden) {
+                // Con orden de Xetux, la mesa del POS (gris si la cuenta ya se cerró)
+                var textoMesa = etiquetaMesaXetux(xetuxOrdenActiva) + (cerrada ? ' · cerrada' : '');
                 $('#detalleMesa').text(textoMesa).toggleClass('is-cerrada', cerrada);
             } else {
-                $('#detalleMesa').removeClass('is-cerrada');
+                var asigSel = cacheAsignaciones[reservaSeleccionada.codigo] || null;
+                var tieneMesaPlano = !!(asigSel && asigSel.mesa_id && asigSel.mesa_numero != null && asigSel.mesa_numero !== '');
+                $('#detalleMesa').text(tieneMesaPlano ? String(asigSel.mesa_numero) : '').removeClass('is-cerrada');
             }
         }
 

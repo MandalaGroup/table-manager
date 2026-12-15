@@ -118,6 +118,35 @@ class XetuxApiService
     }
 
     /**
+     * Catálogo de mesas de Xetux para ligarlas con el plano, con la etiqueta que
+     * usa table-manager ("1 · SALON 1"). Xetux solo expone las mesas libres, así
+     * que una mesa ocupada en el POS no aparece hasta que se libera.
+     *
+     * @return list<array{id: int, label: string}>|null null si Xetux no está configurado o falló
+     */
+    public function catalogoMesasPlano(int $sucursalId): ?array
+    {
+        if ($this->configuracion($sucursalId) === null) {
+            return null;
+        }
+        $mesas = $this->mesasDisponibles($sucursalId);
+        if ($mesas === [] && $this->ultimoError !== null) {
+            return null;
+        }
+
+        $lista = [];
+        foreach ($mesas as $m) {
+            $numero = $m['space_number'] ?? (string) $m['id'];
+            $lista[] = [
+                'id'    => (int) $m['id'],
+                'label' => $numero . (! empty($m['environment']) ? ' · ' . $m['environment'] : ''),
+            ];
+        }
+
+        return $lista;
+    }
+
+    /**
      * Mesas POS; la etiqueta incluye ambiente para distinguir números repetidos.
      *
      * @return list<array{id: int, label: string, space_number: ?string, environment: ?string}>

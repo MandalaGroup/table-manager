@@ -1125,25 +1125,45 @@ class ReservasController extends BaseController
             );
         }
 
-        // Estado local: sentados
+        // Estado local: sentados. Si la mesa de Xetux está ligada a una mesa del plano,
+        // la reserva queda en esa mesa y el plano la muestra ocupada.
         $asignacionModel = model(ReservaAsignacionModel::class);
         $asignacion = $asignacionModel->porCodigo($codigo, $sucursalId);
+        $mesaPlano  = model(MesaModel::class)->porXetuxSpace($sucursalId, $spaceId);
+        $cambiosAsignacion = [
+            'estado_mesa' => 'ocupada',
+            'seated_at'   => date('Y-m-d H:i:s'),
+        ];
+        if ($mesaPlano) {
+            $cambiosAsignacion['mesa_id'] = (int) $mesaPlano['id'];
+        }
         if ($asignacion) {
-            $asignacionModel->update($asignacion['id'], [
-                'estado_mesa' => 'ocupada',
-                'seated_at'   => date('Y-m-d H:i:s'),
+            $asignacionModel->update($asignacion['id'], $cambiosAsignacion);
+        } elseif ($mesaPlano) {
+            $asignacionModel->insert($cambiosAsignacion + [
+                'reserva_codigo' => $codigo,
+                'sucursal_id'    => $sucursalId,
+                'cliente_nombre' => (string) ($reserva['nombre'] ?? '') ?: null,
+                'fecha'          => (string) ($reserva['fecha'] ?? '') ?: $fecha,
+                'hora'           => preg_match('/^\d{1,2}:\d{2}/', (string) ($reserva['hora'] ?? '')) === 1 ? (string) $reserva['hora'] : null,
+                'pax_reservados' => (int) ($reserva['pax'] ?? 0),
+                'pax_en_mesa'    => 0,
+                'asignado_por'   => session()->get('usuario_id'),
             ]);
+            $asignacion = $asignacionModel->find($asignacionModel->getInsertID());
         }
 
         (new ReservaActividadService())->registrar(
             $codigo,
             'sentar',
-            "sentó en Xetux (orden {$orderId}, suborden {$suborderId})",
+            "sentó en Xetux (orden {$orderId}, suborden {$suborderId})"
+                . ($mesaPlano ? " en la mesa #{$mesaPlano['numero']} del plano" : ''),
             [
                 'order_id'    => $orderId,
                 'suborder_id' => $suborderId,
                 'waiter_id'   => $waiterId,
                 'space_id'    => $spaceId,
+                'mesa_id'     => $mesaPlano ? (int) $mesaPlano['id'] : null,
                 'xetux'       => true,
             ],
             $sucursalId
