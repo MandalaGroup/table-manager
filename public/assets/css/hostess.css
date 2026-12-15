@@ -1035,3 +1035,9 @@
 .hostess-mesa-xetux {
     white-space: nowrap;
 }
+
+/* Cuenta ya cerrada en el POS: la mesa se conserva como referencia, en gris */
+.hostess-mesa-xetux.is-cerrada,
+#detalleMesa.is-cerrada {
+    color: rgba(235, 235, 245, 0.6);
+}

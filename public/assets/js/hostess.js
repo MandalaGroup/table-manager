@@ -15,7 +15,7 @@ var HostessApp = (function () {
     var tablaReservas = null;
     var cacheReservas = {};
     var cacheAsignaciones = {};
-    var cacheMesasXetux = {}; // codigo => "1 · SALON 1" (cuenta abierta en el POS)
+    var cacheMesasXetux = {}; // codigo => { mesa: "1 · SALON 1", cerrada: bool } (mesa en el POS)
     var ultimasReservasTabla = [];
     var inicializandoFiltros = false;
 
@@ -821,9 +821,14 @@ var HostessApp = (function () {
         if (asig && asig.mesa_numero != null && asig.mesa_numero !== '') {
             return '#' + escapeHtml(String(asig.mesa_numero));
         }
-        if (codigo && cacheMesasXetux[codigo]) {
+        var mx = codigo ? cacheMesasXetux[codigo] : null;
+        if (mx && mx.mesa) {
+            if (mx.cerrada) {
+                return '<span class="hostess-mesa-xetux is-cerrada" title="Cuenta cerrada en el POS (Xetux)">' +
+                    escapeHtml(mx.mesa) + ' · cerrada</span>';
+            }
             return '<span class="hostess-mesa-xetux" title="Mesa en el POS (Xetux)">' +
-                escapeHtml(cacheMesasXetux[codigo]) + '</span>';
+                escapeHtml(mx.mesa) + '</span>';
         }
         return '—';
     }
@@ -843,8 +848,8 @@ var HostessApp = (function () {
     /** Sincroniza la mesa Xetux de la reserva en el listado según su orden vigente. */
     function sincronizarMesaXetuxLista(codigo, orden) {
         if (!codigo) return;
-        if (orden && orden.estatus === 'activa') {
-            cacheMesasXetux[codigo] = etiquetaMesaXetux(orden);
+        if (orden && (orden.estatus === 'activa' || orden.estatus === 'cerrada')) {
+            cacheMesasXetux[codigo] = { mesa: etiquetaMesaXetux(orden), cerrada: orden.estatus === 'cerrada' };
         } else {
             delete cacheMesasXetux[codigo];
         }
@@ -891,7 +896,11 @@ var HostessApp = (function () {
             var asigSel = cacheAsignaciones[reservaSeleccionada.codigo] || null;
             var tieneMesaPlano = !!(asigSel && asigSel.mesa_id && asigSel.mesa_numero != null && asigSel.mesa_numero !== '');
             if (!tieneMesaPlano) {
-                $('#detalleMesa').text(activa ? etiquetaMesaXetux(xetuxOrdenActiva) : '');
+                var textoMesa = activa ? etiquetaMesaXetux(xetuxOrdenActiva)
+                    : (cerrada ? etiquetaMesaXetux(xetuxOrdenActiva) + ' · cerrada' : '');
+                $('#detalleMesa').text(textoMesa).toggleClass('is-cerrada', cerrada);
+            } else {
+                $('#detalleMesa').removeClass('is-cerrada');
             }
         }
 

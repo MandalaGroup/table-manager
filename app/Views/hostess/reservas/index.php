@@ -81,7 +81,7 @@
                                 <td data-label="Reserva"><span class="hostess-booking"><?= esc($r['codigo']) ?></span></td>
                                 <td data-label="Nombre"><?= esc($r['nombre']) ?></td>
                                 <td data-label="RP"><?= esc($r['rp']) ?></td>
-                                <td class="mesa-cell" data-label="Mesa"><?php if ($asig && ($asig['mesa_numero'] ?? null) !== null && $asig['mesa_numero'] !== ''): ?><?= esc('#' . $asig['mesa_numero']) ?><?php elseif (isset($mesasXetux[$r['codigo']])): ?><span class="hostess-mesa-xetux" title="Mesa en el POS (Xetux)"><?= esc($mesasXetux[$r['codigo']]) ?></span><?php else: ?>—<?php endif; ?></td>
+                                <td class="mesa-cell" data-label="Mesa"><?php if ($asig && ($asig['mesa_numero'] ?? null) !== null && $asig['mesa_numero'] !== ''): ?><?= esc('#' . $asig['mesa_numero']) ?><?php elseif (isset($mesasXetux[$r['codigo']])): $mx = $mesasXetux[$r['codigo']]; ?><span class="hostess-mesa-xetux<?= $mx['cerrada'] ? ' is-cerrada' : '' ?>" title="<?= $mx['cerrada'] ? 'Cuenta cerrada en el POS (Xetux)' : 'Mesa en el POS (Xetux)' ?>"><?= esc($mx['mesa']) ?><?= $mx['cerrada'] ? ' · cerrada' : '' ?></span><?php else: ?>—<?php endif; ?></td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>

@@ -1339,10 +1339,10 @@ class ReservasController extends BaseController
      * Añade mesa, status label y llegadas a la asignación.
      */
     /**
-     * Mesa del POS (Xetux) de las reservas sentadas con cuenta abierta, para el
-     * listado cuando no tienen mesa del plano de table-manager.
+     * Mesa del POS (Xetux) de las reservas sentadas, para el listado cuando no
+     * tienen mesa del plano. Las de cuenta cerrada se marcan para mostrarlas en gris.
      *
-     * @return array<string, string> codigo => "1 · SALON 1"
+     * @return array<string, array{mesa: string, cerrada: bool}>
      */
     private function mesasXetuxPorReservas(array $reservas, int $sucursalId): array
     {
@@ -1351,8 +1351,11 @@ class ReservasController extends BaseController
         }
         $codigos = array_map(static fn ($r) => (string) ($r['codigo'] ?? ''), $reservas);
         $mapa = [];
-        foreach (model(ReservaXetuxOrdenModel::class)->activasPorCodigos($codigos, $sucursalId) as $codigo => $orden) {
-            $mapa[$codigo] = $this->etiquetaMesaXetux($orden);
+        foreach (model(ReservaXetuxOrdenModel::class)->vigentesPorCodigos($codigos, $sucursalId) as $codigo => $orden) {
+            $mapa[$codigo] = [
+                'mesa'    => $this->etiquetaMesaXetux($orden),
+                'cerrada' => ($orden['estatus'] ?? '') === 'cerrada',
+            ];
         }
         return $mapa;
     }

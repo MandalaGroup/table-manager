@@ -55,12 +55,12 @@ class ReservaXetuxOrdenModel extends Model
     }
 
     /**
-     * Órdenes activas (mesa abierta en el POS) de varias reservas, la más reciente por código.
+     * Orden vigente (activa o ya cerrada) de varias reservas, la más reciente por código.
      *
      * @param list<string> $codigos
      * @return array<string, array>
      */
-    public function activasPorCodigos(array $codigos, int $sucursalId): array
+    public function vigentesPorCodigos(array $codigos, int $sucursalId): array
     {
         $codigos = array_values(array_filter(array_map('strval', $codigos), static fn ($c) => $c !== ''));
         if ($codigos === []) {
@@ -68,7 +68,7 @@ class ReservaXetuxOrdenModel extends Model
         }
         $rows = $this->where('sucursal_id', $sucursalId)
             ->whereIn('reserva_codigo', $codigos)
-            ->where('estatus', 'activa')
+            ->whereIn('estatus', ['activa', 'cerrada'])
             ->orderBy('id', 'ASC')
             ->findAll();
         $mapa = [];
