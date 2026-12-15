@@ -11,6 +11,8 @@ use CodeIgniter\HTTP\CURLRequest;
 class XetuxApiService
 {
     private ?string $ultimoError = null;
+    /** La última llamada falló por conexión o timeout (Xetux pudo haberla procesado). */
+    private bool $ultimoFueConexion = false;
 
     /** @var array<string, mixed>|null */
     private ?array $ultimaRespuesta = null;
@@ -23,6 +25,12 @@ class XetuxApiService
     /**
      * @return array<string, mixed>|null
      */
+    /** La última llamada no obtuvo respuesta (conexión/timeout): no se sabe si Xetux la procesó. */
+    public function ultimoFueErrorDeConexion(): bool
+    {
+        return $this->ultimoFueConexion;
+    }
+
     public function obtenerUltimaRespuesta(): ?array
     {
         return $this->ultimaRespuesta;
@@ -187,6 +195,7 @@ class XetuxApiService
     {
         $this->ultimoError = null;
         $this->ultimaRespuesta = null;
+        $this->ultimoFueConexion = false;
 
         $cfg = $this->configuracion($sucursalId);
         if ($cfg === null) {
@@ -204,6 +213,7 @@ class XetuxApiService
             ]);
         } catch (\Throwable $e) {
             $this->ultimoError = 'No se pudo conectar con Xetux: ' . $e->getMessage();
+            $this->ultimoFueConexion = true;
             log_message('error', 'Xetux GET ' . $url . ' — ' . $e->getMessage());
 
             return null;
@@ -221,6 +231,7 @@ class XetuxApiService
     {
         $this->ultimoError = null;
         $this->ultimaRespuesta = null;
+        $this->ultimoFueConexion = false;
 
         $cfg = $this->configuracion($sucursalId);
         if ($cfg === null) {
@@ -241,6 +252,7 @@ class XetuxApiService
             ]);
         } catch (\Throwable $e) {
             $this->ultimoError = 'No se pudo conectar con Xetux: ' . $e->getMessage();
+            $this->ultimoFueConexion = true;
             log_message('error', 'Xetux POST ' . $url . ' — ' . $e->getMessage());
 
             return null;

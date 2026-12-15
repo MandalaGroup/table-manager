@@ -614,6 +614,19 @@ class ReservasController extends BaseController
             ];
         }
 
+        // Toda orden tiene al menos una suborden: una lista vacía es una respuesta rara de Xetux,
+        // no una cuenta cerrada sin consumo (marcarla así perdería el consumo para la auditoría)
+        if ($subordenes === []) {
+            log_message('error', 'Xetux suborders vacío para la orden ' . ($orden['order_id'] ?? '?') . ': ' . json_encode($xetux->obtenerUltimaRespuesta(), JSON_UNESCAPED_UNICODE));
+
+            return [
+                'error'    => 'Xetux no devolvió las subórdenes de la cuenta. Intenta de nuevo en unos minutos.',
+                'abiertas' => 0,
+                'tickets'  => [],
+                'total'    => 0.0,
+            ];
+        }
+
         $abiertas = 0;
         $tickets  = [];
         $total    = 0.0;
@@ -871,9 +884,39 @@ class ReservasController extends BaseController
     }
 
     /**
-     * Crea orden en Xetux (SENTAR), guarda orderId/suborderId y aplica prepago si aplica.
+     * SENTAR con candado por reserva: evita que dos pantallas (o un doble envío)
+     * abran dos órdenes en Xetux para la misma reserva mientras la primera sigue en curso.
      */
     public function sentarXetux()
+    {
+        $json       = $this->request->getJSON(true) ?? [];
+        $codigo     = trim((string) ($json['reserva_codigo'] ?? ''));
+        $sucursalId = (int) (session()->get('sucursal_id') ?? 0);
+        if ($codigo === '' || $sucursalId <= 0) {
+            return $this->sentarXetuxSinCompetencia();
+        }
+
+        $db       = db_connect();
+        $candado  = 'tm_sentar_' . md5($sucursalId . '|' . $codigo);
+        $obtenido = (int) ($db->query('SELECT GET_LOCK(?, 0) AS l', [$candado])->getRow()->l ?? 0);
+        if ($obtenido !== 1) {
+            return $this->response->setStatusCode(409)->setJSON([
+                'success' => false,
+                'error'   => 'Esta reserva ya se está sentando desde otra pantalla. Espera unos segundos y vuelve a abrirla.',
+            ]);
+        }
+
+        try {
+            return $this->sentarXetuxSinCompetencia();
+        } finally {
+            $db->query('SELECT RELEASE_LOCK(?)', [$candado]);
+        }
+    }
+
+    /**
+     * Crea orden en Xetux (SENTAR), guarda orderId/suborderId y aplica prepago si aplica.
+     */
+    private function sentarXetuxSinCompetencia()
     {
         $json = $this->request->getJSON(true) ?? [];
         $codigo = trim((string) ($json['reserva_codigo'] ?? ''));
@@ -896,10 +939,13 @@ class ReservasController extends BaseController
         }
 
         $ordenModel = model(ReservaXetuxOrdenModel::class);
-        if ($ordenModel->activaPorCodigo($codigo, $sucursalId)) {
+        $vigente    = $ordenModel->vigentePorCodigo($codigo, $sucursalId);
+        if ($vigente) {
             return $this->response->setStatusCode(409)->setJSON([
                 'success' => false,
-                'error'   => 'Esta reserva ya tiene una orden activa en Xetux.',
+                'error'   => ($vigente['estatus'] ?? '') === 'cerrada'
+                    ? 'Esta reserva ya cerró su cuenta en Xetux; no se puede volver a sentar.'
+                    : 'Esta reserva ya tiene una orden activa en Xetux.',
             ]);
         }
 
@@ -964,9 +1010,22 @@ class ReservasController extends BaseController
 
         $respCreate = $xetux->crearOrden($sucursalId, $payloadCreate);
         if ($respCreate === null) {
+            $error = $xetux->obtenerUltimoError() ?? 'Xetux no creó la orden.';
+            if ($xetux->ultimoFueErrorDeConexion()) {
+                // Sin respuesta no se sabe si la orden se abrió: reintentar a ciegas la duplicaría
+                $error .= ' Antes de volver a intentar, revisa en el POS si la mesa quedó abierta con esta reserva.';
+                (new ReservaActividadService())->registrar(
+                    $codigo,
+                    'xetux_error',
+                    'Xetux no respondió al sentar; la orden pudo haberse abierto en el POS',
+                    ['space_id' => $spaceId, 'waiter_id' => $waiterId, 'error' => $xetux->obtenerUltimoError()],
+                    $sucursalId
+                );
+            }
+
             return $this->response->setStatusCode(502)->setJSON([
                 'success' => false,
-                'error'   => $xetux->obtenerUltimoError() ?? 'Xetux no creó la orden.',
+                'error'   => $error,
             ]);
         }
 
@@ -979,9 +1038,18 @@ class ReservasController extends BaseController
         }
 
         if ($orderId === null || $suborderId === null) {
+            log_message('error', 'Xetux create sin orderId/suborderId para ' . $codigo . ': ' . json_encode($respCreate, JSON_UNESCAPED_UNICODE));
+            (new ReservaActividadService())->registrar(
+                $codigo,
+                'xetux_error',
+                'Xetux respondió sin número de orden al sentar; la orden pudo haberse abierto en el POS',
+                ['space_id' => $spaceId, 'waiter_id' => $waiterId],
+                $sucursalId
+            );
+
             return $this->response->setStatusCode(502)->setJSON([
                 'success' => false,
-                'error'   => 'Xetux no devolvió orderId/suborderId.',
+                'error'   => 'Xetux respondió sin número de orden. Antes de volver a intentar, revisa en el POS si la mesa quedó abierta con esta reserva.',
                 'raw'     => $respCreate,
             ]);
         }
@@ -1006,7 +1074,11 @@ class ReservasController extends BaseController
                 $pagoOk = false;
                 $pagoError = 'Hay prepago pero la sucursal no tiene payform ID configurado.';
             } else {
-                $refStripe = trim((string) ($json['stripe_reference'] ?? $reserva['stripe_reference'] ?? $codigo));
+                // Referencia del pago: la de Stripe que trae OR; si no hay, el código de reserva
+                $refStripe = trim((string) ($reserva['stripe_reference'] ?? ''));
+                if ($refStripe === '') {
+                    $refStripe = $codigo;
+                }
                 $datosOrden = is_array($respCreate['data'] ?? null) ? $respCreate['data'] : $respCreate;
                 // total = total de la orden (0.00 recién creada), no el monto del prepago
                 $totalOrden = is_numeric($datosOrden['orderTotal'] ?? null) ? (float) $datosOrden['orderTotal'] : 0.0;
@@ -1033,8 +1105,24 @@ class ReservasController extends BaseController
                 if ($xetux->agregarPago($sucursalId, $payloadPago) === null) {
                     $pagoOk = false;
                     $pagoError = $xetux->obtenerUltimoError();
+                    if ($xetux->ultimoFueErrorDeConexion()) {
+                        $pagoError .= ' Xetux no respondió: el pago pudo haberse aplicado. Revisa la cuenta en el POS antes de capturarlo a mano.';
+                    } else {
+                        $pagoError .= ' Captura el prepago a mano en el POS.';
+                    }
                 }
             }
+        }
+
+        if ($prepago > 0 && ! $pagoOk) {
+            // Queda en la bitácora de la reserva para que no se pierda en un alert
+            (new ReservaActividadService())->registrar(
+                $codigo,
+                'prepago_error',
+                'el prepago de ' . number_format($prepago, 2) . ' no se aplicó en Xetux (orden ' . $orderId . '): ' . $pagoError,
+                ['order_id' => $orderId, 'suborder_id' => $suborderId, 'prepago' => $prepago],
+                $sucursalId
+            );
         }
 
         // Estado local: sentados
@@ -1113,7 +1201,7 @@ class ReservasController extends BaseController
             if ($estado['tickets'] !== []) {
                 return $this->response->setStatusCode(409)->setJSON([
                     'success' => false,
-                    'error'   => 'La cuenta se cerró con consumo en el POS. Usa «Liberar mesa» para enviarlo a One Reservations.',
+                    'error'   => 'La cuenta se cerró con consumo en el POS. Usa CERRAR CUENTA para enviarlo a One Reservations.',
                 ]);
             }
         }

@@ -128,7 +128,7 @@ var HostessApp = (function () {
             };
             postCheckin(config.llegadaUrl, body, function () {
                 $('#modalAgregarPax').modal('hide');
-            });
+            }, $(this));
         });
 
         $(document).on('click', '.hostess-row', function () {
@@ -940,12 +940,12 @@ var HostessApp = (function () {
         function restaurarBoton() {
             $btn.prop('disabled', false).removeAttr('aria-busy').text(textoBtn);
         }
+        var codigo = reservaSeleccionada.codigo;
         var body = {
-            reserva_codigo: reservaSeleccionada.codigo,
+            reserva_codigo: codigo,
             waiter_id: waiterId,
             space_id: spaceId,
-            fecha: config.fecha || '',
-            stripe_reference: reservaSeleccionada.stripe_reference || ''
+            fecha: config.fecha || ''
         };
         fetch(config.xetuxSentarUrl, {
             method: 'POST',
@@ -972,20 +972,20 @@ var HostessApp = (function () {
                 if (result.data.prepago_warning) {
                     alert('Orden creada, pero prepago: ' + result.data.prepago_warning);
                 }
-                xetuxOrdenActiva = result.data.xetux_orden || null;
                 xetuxCatalogoCargadoEn = 0; // la mesa ya no está libre: recargar al abrir otra reserva
-                if (result.data.asignacion && reservaSeleccionada) {
-                    cacheAsignaciones[reservaSeleccionada.codigo] = result.data.asignacion;
+                var orden = result.data.xetux_orden || null;
+                if (result.data.asignacion) {
+                    cacheAsignaciones[codigo] = result.data.asignacion;
                 }
+                sincronizarMesaXetuxLista(codigo, orden);
+                // Si mientras tanto se abrió otra reserva, no se pinta esta respuesta encima
+                if (!reservaSeleccionada || reservaSeleccionada.codigo !== codigo) return;
+                xetuxOrdenActiva = orden;
                 aplicarEstadoXetux();
-                if (reservaSeleccionada) {
-                    sincronizarMesaXetuxLista(reservaSeleccionada.codigo, xetuxOrdenActiva);
-                }
-                if (result.data.asignacion && reservaSeleccionada) {
-                    cacheAsignaciones[reservaSeleccionada.codigo] = result.data.asignacion;
+                if (result.data.asignacion) {
                     mostrarDetalle(reservaSeleccionada, result.data.asignacion, null, xetuxOrdenActiva);
                 }
-                cargarActividad(reservaSeleccionada.codigo);
+                cargarActividad(codigo);
             })
             .catch(function () {
                 restaurarBoton();
@@ -1170,8 +1170,21 @@ var HostessApp = (function () {
         $('#btnAgregarPax').prop('disabled', !!liberada);
     }
 
-    function postCheckin(url, body, onSuccess) {
+    /**
+     * POST de acciones de check-in. Si se pasa $btn, se bloquea mientras la petición
+     * está en curso (un doble toque en tablet registraba los pax dos veces).
+     */
+    function postCheckin(url, body, onSuccess, $btn) {
         if (!url || !reservaSeleccionada) return;
+        if ($btn && $btn.length) {
+            if ($btn.prop('disabled')) return;
+            $btn.prop('disabled', true).attr('aria-busy', 'true');
+        }
+        function liberarBoton() {
+            if ($btn && $btn.length) $btn.prop('disabled', false).removeAttr('aria-busy');
+        }
+        // La respuesta se aplica a la reserva que hizo la petición, aunque la hostess ya haya abierto otra
+        var codigo = reservaSeleccionada.codigo;
         fetch(url, {
             method: 'POST',
             headers: {
@@ -1190,6 +1203,7 @@ var HostessApp = (function () {
                 });
             })
             .then(function (result) {
+                liberarBoton();
                 if (!result.ok || !result.data || !result.data.success) {
                     var msg = (result.data && result.data.error)
                         || (result.status === 403
@@ -1201,15 +1215,17 @@ var HostessApp = (function () {
                 if (result.data.warning) {
                     alert(result.data.warning);
                 }
+                var sigueAbierta = reservaSeleccionada && reservaSeleccionada.codigo === codigo;
                 if (result.data.asignacion) {
-                    cacheAsignaciones[reservaSeleccionada.codigo] = result.data.asignacion;
-                    mostrarDetalle(reservaSeleccionada, result.data.asignacion);
-                } else if (reservaSeleccionada) {
-                    cargarActividad(reservaSeleccionada.codigo);
+                    cacheAsignaciones[codigo] = result.data.asignacion;
+                    if (sigueAbierta) mostrarDetalle(reservaSeleccionada, result.data.asignacion);
+                } else if (sigueAbierta) {
+                    cargarActividad(codigo);
                 }
                 if (typeof onSuccess === 'function') onSuccess(result.data);
             })
             .catch(function () {
+                liberarBoton();
                 alert('Error de conexión.');
             });
     }
