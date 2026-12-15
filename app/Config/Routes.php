@@ -120,6 +120,8 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
         $routes->get('reservas/api/buscar', 'Hostess\ReservasController::apiBuscar');
         $routes->get('reservas/actividad', 'Hostess\ReservasController::actividad');
         $routes->get('reservas/(:segment)/detalle', 'Hostess\ReservasController::detalle/$1');
+        $routes->get('reservas/(:segment)/pagos', 'Hostess\ReservasController::pagos/$1');
+        $routes->get('reservas/(:segment)/comprobante', 'Hostess\ReservasController::comprobante/$1');
         $routes->post('reservas/asignar', 'Hostess\ReservasController::asignarMesa');
         $routes->post('reservas/ocupar-walkin', 'Hostess\ReservasController::ocuparWalkIn');
         $routes->post('reservas/tags', 'Hostess\ReservasController::agregarTags');

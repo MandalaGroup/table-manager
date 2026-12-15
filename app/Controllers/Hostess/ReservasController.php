@@ -269,6 +269,60 @@ class ReservasController extends BaseController
         ]);
     }
 
+    /** JSON — pagos de la reserva en OR (pestaña Pagos). */
+    public function pagos(string $codigo)
+    {
+        $sucursalId = (int) (session()->get('sucursal_id') ?? 0);
+        if ($sucursalId <= 0 || ! preg_match('/^(1R-|MT-)[A-Za-z0-9-]+$/', $codigo)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'success' => false,
+                'error'   => 'Reserva o establecimiento no válido.',
+            ]);
+        }
+
+        $servicio = new ReservasApiService();
+        $pagos    = $servicio->pagos($sucursalId, $codigo);
+        if ($pagos === null) {
+            return $this->response->setStatusCode(424)->setJSON([
+                'success' => false,
+                'error'   => $servicio->obtenerUltimoError() ?? 'No se pudieron consultar los pagos.',
+            ]);
+        }
+
+        return $this->response->setJSON(['success' => true, 'pagos' => $pagos]);
+    }
+
+    /** PDF — comprobante de pago con firma (mismo folio que el backoffice de OR). */
+    public function comprobante(string $codigo)
+    {
+        $sucursalId = (int) (session()->get('sucursal_id') ?? 0);
+        if ($sucursalId <= 0 || ! preg_match('/^(1R-|MT-)[A-Za-z0-9-]+$/', $codigo)) {
+            return $this->response->setStatusCode(422)->setContentType('text/plain')
+                ->setBody('Reserva o establecimiento no válido.');
+        }
+
+        $servicio = new ReservasApiService();
+        $pdf      = $servicio->comprobantePdf($sucursalId, $codigo);
+        if ($pdf === null) {
+            return $this->response->setStatusCode(424)->setContentType('text/plain')
+                ->setBody($servicio->obtenerUltimoError() ?? 'No se pudo obtener el comprobante.');
+        }
+
+        (new ReservaActividadService())->registrar(
+            $codigo,
+            'otro',
+            'abrió el comprobante de pago',
+            [],
+            $sucursalId
+        );
+
+        return $this->response
+            ->setContentType('application/pdf')
+            ->setHeader('Content-Disposition', 'inline; filename="FOLIO-' . $codigo . '.pdf"')
+            ->setHeader('Cache-Control', 'no-store, private')
+            ->setBody($pdf);
+    }
+
     public function asignarMesa()
     {
         $json = $this->request->getJSON(true);

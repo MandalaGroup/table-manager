@@ -447,6 +447,7 @@ var HostessApp = (function () {
 
         renderFinance(reserva);
         consumoCargadoPara = null;
+        pagosCargadoPara = null;
         activarTab('reserva');
 
         var status = asignacion ? (asignacion.status_label || 'Asignada') : 'Sin asignar';
@@ -1113,7 +1114,7 @@ var HostessApp = (function () {
         var total = reserva.total;
         var balance = reserva.balance;
         var tarjeta = reserva.tarjeta || null;
-        var hayTarjeta = !!(tarjeta && (tarjeta.numero || tarjeta.banco || tarjeta.pais || tarjeta.brand || tarjeta.nombre));
+        var hayTarjeta = !!(tarjeta && tarjeta.numero);
         var referencia = reserva.stripe_reference || '';
         var hayAlgo = prepago != null || total != null || balance != null || hayTarjeta || !!referencia;
 
@@ -1174,14 +1175,9 @@ var HostessApp = (function () {
         }
 
         if (hayTarjeta) {
-            filaTexto('#detalleTarjetaNombreRow', '#detalleTarjetaNombre', tarjeta.nombre);
-            filaTexto('#detalleTarjetaBrandRow', '#detalleTarjetaBrand', tarjeta.brand);
-            filaTexto('#detalleTarjetaNumeroRow', '#detalleTarjetaNumero', tarjeta.numero);
-            filaTexto('#detalleTarjetaBancoRow', '#detalleTarjetaBanco', tarjeta.banco);
-            filaTexto('#detalleTarjetaPaisRow', '#detalleTarjetaPais', tarjeta.pais);
-            $('#detalleTarjeta').removeAttr('hidden');
+            filaTexto('#detalleTarjetaNumeroRow', '#detalleTarjetaNumero', '•••• ' + tarjeta.numero);
         } else {
-            $('#detalleTarjeta').attr('hidden', true);
+            $('#detalleTarjetaNumeroRow').attr('hidden', true);
         }
 
         filaTexto('#detalleReferenciaRow', '#detalleReferencia', referencia);
@@ -1213,6 +1209,84 @@ var HostessApp = (function () {
         });
         if (nombre === 'consumo' && reservaSeleccionada && consumoCargadoPara !== reservaSeleccionada.codigo) {
             cargarConsumo();
+        }
+        if (nombre === 'pagos' && reservaSeleccionada && pagosCargadoPara !== reservaSeleccionada.codigo) {
+            cargarPagos();
+        }
+    }
+
+    // ── Pagos en One Reservations (links de Stripe) y comprobante ──
+    var pagosCargadoPara = null;
+    var ETIQUETA_ESTATUS_PAGO = { pagado: 'Pagado', pendiente: 'Pendiente', cancelado: 'Cancelado', parcial: 'Parcial' };
+
+    function cargarPagos() {
+        if (!reservaSeleccionada) return;
+        var codigo = reservaSeleccionada.codigo;
+        pagosCargadoPara = codigo;
+        $('#pagosLista').empty();
+        $('#pagosLinksWrap, #btnComprobantePago').attr('hidden', true);
+        $('#pagosAviso').text('Consultando pagos…').removeAttr('hidden');
+        fetch(config.detalleUrl + '/' + encodeURIComponent(codigo) + '/pagos', {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        })
+            .then(function (r) { return r.json().catch(function () { return null; }); })
+            .then(function (data) {
+                if (!reservaSeleccionada || reservaSeleccionada.codigo !== codigo) return;
+                if (!data || !data.success) {
+                    pagosCargadoPara = null;
+                    $('#pagosAviso').text((data && data.error) || 'No se pudieron consultar los pagos.');
+                    return;
+                }
+                renderPagos(codigo, data.pagos || {});
+            })
+            .catch(function () {
+                if (!reservaSeleccionada || reservaSeleccionada.codigo !== codigo) return;
+                pagosCargadoPara = null;
+                $('#pagosAviso').text('Sin conexión.');
+            });
+    }
+
+    function renderPagos(codigo, p) {
+        var moneda = p.moneda || (reservaSeleccionada && reservaSeleccionada.moneda) || '';
+        var lista = Array.isArray(p.pagos) ? p.pagos : [];
+
+        // Con links, su estatus manda sobre el calculado con prepago y saldo; sin links (pago en
+        // efectivo, transferencia…) se queda el de la reserva, que sí refleja esos pagos
+        if (lista.length && p.estatus_pago && ETIQUETA_ESTATUS_PAGO[p.estatus_pago]) {
+            $('#detallePagoEstado, #tabPagoBadge')
+                .text(ETIQUETA_ESTATUS_PAGO[p.estatus_pago]).attr('data-estado', p.estatus_pago).removeAttr('hidden');
+        }
+
+        var $ul = $('#pagosLista').empty();
+        lista.forEach(function (pg) {
+            var titulo = pg.parte ? ('Pago ' + pg.parte) : 'Pago';
+            var $li = $('<li></li>').toggleClass('is-cancelado', pg.estatus === 'cancelado');
+            var $cab = $('<div class="hostess-pago-cab"></div>');
+            $cab.append($('<span class="hostess-pago-titulo"></span>').text(titulo));
+            $cab.append($('<span class="hostess-pago-badge"></span>').attr('data-estado', pg.estatus)
+                .text(ETIQUETA_ESTATUS_PAGO[pg.estatus] || pg.estatus || ''));
+            $cab.append($('<span class="hostess-pago-monto"></span>').text(formatoMonto(pg.total, moneda)));
+            $li.append($cab);
+
+            var detalle = [];
+            if (pg.fecha_pago) detalle.push(pg.fecha_pago.split('-').reverse().join('/') + (pg.hora_pago ? ' ' + pg.hora_pago : ''));
+            if (pg.tarjeta) detalle.push('•••• ' + pg.tarjeta);
+            if (Number(pg.cargo) > 0) detalle.push('incluye cargo ' + formatoMonto(pg.cargo, moneda));
+            if (detalle.length) $li.append($('<div class="hostess-pago-detalle"></div>').text(detalle.join(' · ')));
+            if (pg.referencia) $li.append($('<div class="hostess-pago-detalle hostess-referencia"></div>').text(pg.referencia));
+            $ul.append($li);
+        });
+
+        $('#pagosLinksWrap').prop('hidden', lista.length === 0);
+        var resumen = 'Pagado ' + formatoMonto(p.pagado, moneda) + ' de ' + formatoMonto(p.precio, moneda) +
+            (Number(p.saldo) > 0 ? ' · saldo ' + formatoMonto(p.saldo, moneda) : '');
+        $('#pagosAviso').text(lista.length ? resumen : 'Sin links de pago en One Reservations.').removeAttr('hidden');
+
+        if (p.comprobante_disponible) {
+            $('#btnComprobantePago')
+                .attr('href', config.detalleUrl + '/' + encodeURIComponent(codigo) + '/comprobante')
+                .removeAttr('hidden');
         }
     }
 

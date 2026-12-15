@@ -221,15 +221,16 @@
             <p id="detallePrepagoRow" hidden><strong>Prepago:</strong> <span id="detallePrepago">—</span></p>
             <p id="detalleTotalRow" hidden><strong>Total:</strong> <span id="detalleTotal">—</span></p>
             <p id="detalleBalanceRow" hidden><strong>Saldo:</strong> <span id="detalleBalance">—</span></p>
-            <div class="hostess-tarjeta" id="detalleTarjeta" hidden>
-                <p id="detalleTarjetaNombreRow" hidden><strong>Titular:</strong> <span id="detalleTarjetaNombre">—</span></p>
-                <p id="detalleTarjetaBrandRow" hidden><strong>Marca:</strong> <span id="detalleTarjetaBrand">—</span></p>
-                <p id="detalleTarjetaNumeroRow" hidden><strong>Tarjeta:</strong> <span id="detalleTarjetaNumero">—</span></p>
-                <p id="detalleTarjetaBancoRow" hidden><strong>Banco:</strong> <span id="detalleTarjetaBanco">—</span></p>
-                <p id="detalleTarjetaPaisRow" hidden><strong>País:</strong> <span id="detalleTarjetaPais">—</span></p>
-            </div>
+            <p id="detalleTarjetaNumeroRow" hidden><strong>Tarjeta:</strong> <span id="detalleTarjetaNumero">—</span></p>
             <p id="detalleReferenciaRow" hidden><strong>Referencia:</strong> <span id="detalleReferencia" class="hostess-referencia">—</span></p>
         </div>
+
+        <div class="hostess-pagos-links" id="pagosLinksWrap" hidden>
+            <span class="hostess-status-label">Pagos en One Reservations</span>
+            <ul class="hostess-pagos-lista" id="pagosLista"></ul>
+        </div>
+        <p class="hostess-pane-vacio small" id="pagosAviso" hidden></p>
+        <a class="btn btn-outline-light btn-block mt-2" id="btnComprobantePago" href="#" target="_blank" rel="noopener" hidden>Comprobante de pago (PDF)</a>
         </div><!-- /pane pagos -->
 
         <div class="hostess-tab-pane" data-pane="consumo" role="tabpanel" hidden>

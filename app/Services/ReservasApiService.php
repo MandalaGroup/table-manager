@@ -257,6 +257,92 @@ class ReservasApiService
     }
 
     /**
+     * Pagos de la reserva en OR (links de Stripe o pago directo) con su resumen.
+     * La tarjeta viene solo con los últimos 4 dígitos.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function pagos(int $sucursalId, string $booking): ?array
+    {
+        $this->ultimoError = null;
+        $disco = $this->prepararConsultaReserva($sucursalId);
+        if ($disco === null) {
+            return null;
+        }
+
+        $respuesta = $this->peticionGet('/reservas/pagos', ['booking' => $booking, 'disco' => $disco]);
+
+        return $respuesta === null ? null : (array) ($respuesta['data'] ?? []);
+    }
+
+    /**
+     * PDF del comprobante de pago (el folio con firma del backoffice de OR). El WS da un enlace
+     * firmado de 5 minutos; se descarga aquí para que el enlace no llegue al navegador.
+     */
+    public function comprobantePdf(int $sucursalId, string $booking): ?string
+    {
+        $this->ultimoError = null;
+        $disco = $this->prepararConsultaReserva($sucursalId);
+        if ($disco === null) {
+            return null;
+        }
+
+        $respuesta = $this->peticionGet('/reservas/comprobante-url', ['booking' => $booking, 'disco' => $disco]);
+        if ($respuesta === null) {
+            return null;
+        }
+
+        $url   = (string) ($respuesta['data']['url'] ?? '');
+        $partes = parse_url($url);
+        $host  = strtolower((string) ($partes['host'] ?? ''));
+        if (($partes['scheme'] ?? '') !== 'https' || ! in_array($host, ['app.one-reservations.com', 'one-reservations.com'], true)) {
+            $this->ultimoError = 'One Reservations devolvió un enlace de comprobante no válido.';
+            log_message('error', 'ReservasApiService comprobante: host no permitido ' . $host);
+
+            return null;
+        }
+
+        try {
+            $cliente  = \Config\Services::curlrequest([], null, null, false);
+            $pdf      = $cliente->request('GET', $url, ['timeout' => 30, 'http_errors' => false]);
+            $estado   = $pdf->getStatusCode();
+            $contenido = (string) $pdf->getBody();
+        } catch (\Throwable $e) {
+            $this->ultimoError = 'No se pudo descargar el comprobante de One Reservations.';
+            log_message('error', 'ReservasApiService comprobante: ' . $e->getMessage());
+
+            return null;
+        }
+
+        if ($estado !== 200 || strncmp($contenido, '%PDF', 4) !== 0) {
+            $this->ultimoError = 'One Reservations no devolvió el comprobante (HTTP ' . $estado . ').';
+            log_message('error', 'ReservasApiService comprobante HTTP ' . $estado . ' ' . $booking . ': ' . substr($contenido, 0, 200));
+
+            return null;
+        }
+
+        return $contenido;
+    }
+
+    /** API key y disco de la sucursal; null (con error) si falta alguno. */
+    private function prepararConsultaReserva(int $sucursalId): ?int
+    {
+        if (! $this->prepararApiKey($sucursalId)) {
+            $this->ultimoError = 'La sucursal no tiene API Key de One Reservations.';
+
+            return null;
+        }
+        $disco = $this->discoDeSucursal($sucursalId);
+        if ($disco <= 0) {
+            $this->ultimoError = 'La sucursal no tiene Venue ID de One Reservations.';
+
+            return null;
+        }
+
+        return $disco;
+    }
+
+    /**
      * @param list<mixed> $lista
      *
      * @return list<array<string, mixed>>
@@ -448,17 +534,13 @@ class ReservasApiService
             );
         }
 
-        if ($numero === null && $banco === null && $pais === null && $brand === null && $nombre === null) {
+        // La hostess solo ve los últimos 4 dígitos; titular, banco, país y marca no salen del servidor
+        $digitos = $numero !== null ? preg_replace('/\D/', '', $numero) : '';
+        if ($digitos === '' || $digitos === '0') {
             return null;
         }
 
-        return [
-            'numero' => $numero,
-            'banco'  => $banco,
-            'pais'   => $pais,
-            'brand'  => $brand,
-            'nombre' => $nombre,
-        ];
+        return ['numero' => substr($digitos, -4)];
     }
 
     private function aTextoNoVacio(mixed $valor): ?string
