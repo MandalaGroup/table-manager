@@ -1273,6 +1273,7 @@
 
 /* Liga de la mesa con su mesa del POS (Xetux) */
 .fp-ti-xetux {
+    white-space: nowrap;
     font-size: 10px;
     font-weight: 600;
     letter-spacing: .04em;
@@ -1284,7 +1285,8 @@
 
 .fp-details-hint {
     display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    color: rgba(235, 235, 245, 0.55);
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: #a1a1a6 !important;
 }
