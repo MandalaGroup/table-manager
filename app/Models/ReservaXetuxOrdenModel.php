@@ -42,6 +42,31 @@ class ReservaXetuxOrdenModel extends Model
     }
 
     /**
+     * Órdenes abiertas desde table-manager cuyo consumo falta enviar, para la tarea automática.
+     * Solo las de las últimas $horas: las más viejas se revisan a mano (CANCELAR o CERRAR CUENTA).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function pendientesAutomaticas(int $horas, int $limite): array
+    {
+        return $this->where('estatus', 'activa')
+            ->where('order_id IS NOT NULL', null, false)
+            ->where('consumos_enviados_at', null)
+            ->where('created_at >=', date('Y-m-d H:i:s', time() - $horas * 3600))
+            ->orderBy('id', 'ASC')
+            ->findAll($limite);
+    }
+
+    /** Órdenes activas más viejas que $horas (fuera de la tarea automática). */
+    public function activasVencidas(int $horas): int
+    {
+        return $this->where('estatus', 'activa')
+            ->where('consumos_enviados_at', null)
+            ->where('created_at <', date('Y-m-d H:i:s', time() - $horas * 3600))
+            ->countAllResults();
+    }
+
+    /**
      * Orden vigente de la reserva para mostrar en el detalle: la activa o, si ya
      * se cerró la cuenta, la cerrada (las canceladas permiten volver a sentar).
      */

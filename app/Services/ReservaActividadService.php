@@ -17,17 +17,24 @@ class ReservaActividadService
         string $descripcion,
         array $meta = [],
         ?int $sucursalId = null,
-        string $origen = 'Table Manager'
+        string $origen = 'Table Manager',
+        ?string $usuarioNombre = null
     ): void {
         $codigo = trim($codigo);
         if ($codigo === '' || trim($descripcion) === '') {
             return;
         }
 
-        $usuarioId = session()->get('usuario_id');
-        $nombre    = trim((string) (session()->get('nombre') ?? ''));
-        if ($nombre === '') {
-            $nombre = 'Usuario';
+        // Sin sesión (tarea automática) se registra con el nombre que se indique
+        if ($usuarioNombre !== null) {
+            $usuarioId = null;
+            $nombre    = $usuarioNombre;
+        } else {
+            $usuarioId = session()->get('usuario_id');
+            $nombre    = trim((string) (session()->get('nombre') ?? ''));
+            if ($nombre === '') {
+                $nombre = 'Usuario';
+            }
         }
 
         model(ReservaActividadModel::class)->insert([

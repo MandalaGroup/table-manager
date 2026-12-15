@@ -15,6 +15,7 @@ use App\Models\TagModel;
 use App\Services\ReservaActividadService;
 use App\Services\ReservasApiService;
 use App\Services\XetuxApiService;
+use App\Services\XetuxConsumoService;
 
 class ReservasController extends BaseController
 {
@@ -650,128 +651,16 @@ class ReservasController extends BaseController
         ]);
     }
 
-    /**
-     * Estado de las subórdenes Xetux de una orden.
-     *
-     * @return array{error: ?string, abiertas: int, tickets: list<array{numero_ticket: string, cheque: string, monto: float}>, total: float}
-     */
+    /** @see XetuxConsumoService::estadoSubordenes() */
     private function estadoSubordenesXetux(int $sucursalId, array $orden): array
     {
-        $xetux      = new XetuxApiService();
-        $subordenes = $xetux->subordenes($sucursalId, (int) $orden['order_id']);
-        if ($subordenes === null) {
-            return [
-                'error'    => 'No se pudo consultar la cuenta en Xetux: ' . ($xetux->obtenerUltimoError() ?? 'sin respuesta'),
-                'abiertas' => 0,
-                'tickets'  => [],
-                'total'    => 0.0,
-            ];
-        }
-
-        // Toda orden tiene al menos una suborden: una lista vacía es una respuesta rara de Xetux,
-        // no una cuenta cerrada sin consumo (marcarla así perdería el consumo para la auditoría)
-        if ($subordenes === []) {
-            log_message('error', 'Xetux suborders vacío para la orden ' . ($orden['order_id'] ?? '?') . ': ' . json_encode($xetux->obtenerUltimaRespuesta(), JSON_UNESCAPED_UNICODE));
-
-            return [
-                'error'    => 'Xetux no devolvió las subórdenes de la cuenta. Intenta de nuevo en unos minutos.',
-                'abiertas' => 0,
-                'tickets'  => [],
-                'total'    => 0.0,
-            ];
-        }
-
-        $abiertas = 0;
-        $tickets  = [];
-        $total    = 0.0;
-        foreach ($subordenes as $sub) {
-            $estado = mb_strtolower(trim((string) ($sub['suborderStatusDescription'] ?? '')));
-            if ($estado === 'cancelada') {
-                continue;
-            }
-            if ($estado !== 'cerrada') {
-                $abiertas++;
-
-                continue;
-            }
-            // Consumo = total de la suborden (la propina viene aparte en tipPaid y no se incluye)
-            $monto = round((float) ($sub['suborderTotal'] ?? 0), 2);
-            if ($monto <= 0 || empty($sub['suborderId'])) {
-                continue;
-            }
-            $tickets[] = [
-                'numero_ticket' => (string) $sub['suborderId'],
-                'cheque'        => (string) $orden['order_id'],
-                'monto'         => $monto,
-            ];
-            $total += $monto;
-        }
-
-        return ['error' => null, 'abiertas' => $abiertas, 'tickets' => $tickets, 'total' => round($total, 2)];
+        return (new XetuxConsumoService())->estadoSubordenes($sucursalId, $orden);
     }
 
-    /**
-     * Antes de liberar: exige cuenta cerrada en Xetux y registra su consumo en la auditoría de OR.
-     *
-     * @return array{error: ?string, status: int, enviado: ?array<string, mixed>}
-     */
+    /** @see XetuxConsumoService::enviarConsumo() */
     private function enviarConsumoXetux(string $codigo, int $sucursalId): array
     {
-        $ordenModel = model(ReservaXetuxOrdenModel::class);
-        $orden      = $sucursalId > 0 ? $ordenModel->pendienteDeConsumo($codigo, $sucursalId) : null;
-        if (! $orden || empty($orden['order_id'])) {
-            return ['error' => null, 'status' => 200, 'enviado' => null];
-        }
-
-        $estado = $this->estadoSubordenesXetux($sucursalId, $orden);
-        if ($estado['error'] !== null) {
-            return ['error' => $estado['error'], 'status' => 424, 'enviado' => null];
-        }
-        if ($estado['abiertas'] > 0) {
-            return [
-                'error'   => 'La cuenta sigue abierta en el POS. Ciérrala en Xetux antes de liberar la mesa.',
-                'status'  => 409,
-                'enviado' => null,
-            ];
-        }
-
-        $respuesta = null;
-        if ($estado['tickets'] !== []) {
-            $api       = new ReservasApiService();
-            $respuesta = $api->registrarConsumos($sucursalId, $codigo, $estado['tickets']);
-            if ($respuesta === null) {
-                return [
-                    'error'   => 'No se pudo enviar el consumo a One Reservations: ' . ($api->obtenerUltimoError() ?? 'sin respuesta'),
-                    'status'  => 424,
-                    'enviado' => null,
-                ];
-            }
-        }
-
-        $ordenModel->update($orden['id'], [
-            'estatus'              => 'cerrada',
-            'consumo_total'        => $estado['total'],
-            'consumos_json'        => json_encode(['tickets' => $estado['tickets'], 'respuesta' => $respuesta], JSON_UNESCAPED_UNICODE),
-            'consumos_enviados_at' => date('Y-m-d H:i:s'),
-        ]);
-
-        $numTickets = count($estado['tickets']);
-        (new ReservaActividadService())->registrar(
-            $codigo,
-            'otro',
-            $numTickets === 0
-                ? 'cerró la cuenta en Xetux sin consumo'
-                : 'envió el consumo de Xetux a la auditoría de OR: ' . number_format($estado['total'], 2)
-                    . ' (' . $numTickets . ' ' . ($numTickets === 1 ? 'ticket' : 'tickets') . ')',
-            ['order_id' => $orden['order_id'], 'tickets' => $estado['tickets']],
-            $sucursalId
-        );
-
-        return [
-            'error'   => null,
-            'status'  => 200,
-            'enviado' => ['total' => $estado['total'], 'tickets' => $numTickets],
-        ];
+        return (new XetuxConsumoService())->enviarConsumo($codigo, $sucursalId);
     }
 
     public function agregarTags()
@@ -1411,6 +1300,27 @@ class ReservasController extends BaseController
 
         $orden = model(ReservaXetuxOrdenModel::class)->activaPorCodigo($codigo, $sucursalId);
         if (! $orden || empty($orden['suborder_id'])) {
+            // La tarea automática (xetux:enviar-consumos) pudo cerrarla mientras el detalle estaba abierto
+            $vigente = model(ReservaXetuxOrdenModel::class)->vigentePorCodigo($codigo, $sucursalId);
+            if ($vigente && ($vigente['estatus'] ?? '') === 'cerrada' && ! empty($vigente['consumos_enviados_at'])) {
+                $guardado = json_decode((string) ($vigente['consumos_json'] ?? ''), true);
+
+                return $this->response->setJSON([
+                    'success'     => true,
+                    'estado_pos'  => 'Cerrada',
+                    'cerrada'     => true,
+                    'resumen'     => ['total' => $vigente['consumo_total'], 'pagado' => null, 'pendiente' => null, 'propina' => null],
+                    'consumo'     => [
+                        'total'   => (float) ($vigente['consumo_total'] ?? 0),
+                        'tickets' => count((array) ($guardado['tickets'] ?? [])),
+                    ],
+                    'xetux_orden' => $vigente,
+                    'asignacion'  => $this->enriquecerAsignacion(
+                        model(ReservaAsignacionModel::class)->porCodigo($codigo, $sucursalId)
+                    ),
+                ]);
+            }
+
             return $this->response->setStatusCode(404)->setJSON([
                 'success' => false,
                 'error'   => 'No hay suborden activa para cerrar cuenta.',
@@ -1467,21 +1377,11 @@ class ReservasController extends BaseController
         }
 
         // Consumo registrado en OR: la reserva deja la mesa
-        $asignacionModel = model(ReservaAsignacionModel::class);
-        $asignacion      = $asignacionModel->porCodigo($codigo, $sucursalId);
-        if ($asignacion && ($asignacion['estado_mesa'] ?? '') !== 'liberada') {
-            $asignacionModel->update($asignacion['id'], [
-                'estado_mesa'  => 'liberada',
-                'liberated_at' => date('Y-m-d H:i:s'),
-            ]);
-            (new ReservaActividadService())->registrar(
-                $codigo,
-                'liberar',
-                'liberó la mesa al cerrar la cuenta de Xetux',
-                ['estado_mesa' => 'liberada'],
-                $sucursalId
-            );
-        }
+        $asignacion = (new XetuxConsumoService())->liberarMesa(
+            $codigo,
+            $sucursalId,
+            'liberó la mesa al cerrar la cuenta de Xetux'
+        );
 
         return $this->response->setJSON([
             'success'     => true,
@@ -1490,7 +1390,7 @@ class ReservasController extends BaseController
             'resumen'     => $resumen,
             'consumo'     => $consumo['enviado'] ?? ['total' => 0, 'tickets' => 0],
             'xetux_orden' => $ordenModel->find($orden['id']),
-            'asignacion'  => $this->enriquecerAsignacion($asignacion ? $asignacionModel->find($asignacion['id']) : null),
+            'asignacion'  => $this->enriquecerAsignacion($asignacion),
         ]);
     }
 
