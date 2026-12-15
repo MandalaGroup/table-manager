@@ -1041,3 +1041,145 @@
 #detalleMesa.is-cerrada {
     color: rgba(235, 235, 245, 0.6);
 }
+
+/* ── Pestañas del detalle (Reserva / Pagos / Consumo) ── */
+.hostess-tabs {
+    display: flex;
+    gap: 0.25rem;
+    margin: -0.25rem 0 1rem;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.hostess-tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    padding: 0.55rem 0.85rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--app-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+}
+
+.hostess-tab:hover {
+    color: var(--app-text);
+}
+
+.hostess-tab.is-active {
+    color: var(--app-text);
+    border-bottom-color: currentColor;
+}
+
+.hostess-tab:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.4);
+    outline-offset: 2px;
+}
+
+.hostess-pane-vacio {
+    color: var(--app-text-secondary);
+}
+
+/* Estatus de pago */
+.hostess-pago-estado {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.6rem;
+}
+
+.hostess-pago-badge {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.5;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--app-text);
+}
+
+.hostess-pago-badge[data-estado="pagado"] { background: rgba(52, 199, 89, 0.18); color: #34c759; }
+.hostess-pago-badge[data-estado="parcial"] { background: rgba(255, 204, 0, 0.18); color: #ffd60a; }
+.hostess-pago-badge[data-estado="pendiente"] { background: rgba(255, 69, 58, 0.18); color: #ff6961; }
+
+.hostess-referencia {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+    word-break: break-all;
+}
+
+/* Pestaña Consumo */
+.hostess-consumo-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+}
+
+.hostess-consumo-total {
+    display: block;
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--app-text);
+}
+
+.hostess-consumo-estado {
+    margin-top: 0.25rem;
+}
+
+.hostess-consumo-lista {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    border-top: 1px solid var(--app-border);
+}
+
+.hostess-consumo-lista li {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 0.75rem;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--app-border);
+    font-size: 0.875rem;
+    color: var(--app-text);
+}
+
+.hostess-consumo-lista li.is-vacio {
+    display: block;
+    color: var(--app-text-secondary);
+}
+
+.hostess-consumo-lista li.is-cancelada {
+    color: var(--app-text-secondary);
+    text-decoration: line-through;
+}
+
+.hostess-consumo-ticket-estado {
+    color: var(--app-text-secondary);
+}
+
+.hostess-consumo-ticket-monto {
+    font-weight: 600;
+    text-align: right;
+    min-width: 6rem;
+}
+
+/* Listado: consumo */
+.hostess-consumo {
+    color: #34c759;
+    font-weight: 600;
+}
+
+.hostess-consumo-abierta {
+    color: var(--app-text-secondary);
+    font-style: italic;
+}
+
+.hostess-tab-pane .hostess-finance {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+}

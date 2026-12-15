@@ -71,6 +71,8 @@
                                 <th>Nombre</th>
                                 <th>RP</th>
                                 <th>Mesa</th>
+                                <th class="text-right">Total</th>
+                                <th class="text-right">Consumo</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -82,6 +84,8 @@
                                 <td data-label="Nombre"><?= esc($r['nombre']) ?></td>
                                 <td data-label="RP"><?= esc($r['rp']) ?></td>
                                 <td class="mesa-cell" data-label="Mesa"><?php if (isset($mesasXetux[$r['codigo']])): $mx = $mesasXetux[$r['codigo']]; ?><span class="hostess-mesa-xetux<?= $mx['cerrada'] ? ' is-cerrada' : '' ?>" title="<?= $mx['cerrada'] ? 'Cuenta cerrada en el POS (Xetux)' : 'Mesa en el POS (Xetux)' ?>"><?= esc($mx['mesa']) ?><?= $mx['cerrada'] ? ' · cerrada' : '' ?></span><?php elseif ($asig && ($asig['mesa_numero'] ?? null) !== null && $asig['mesa_numero'] !== ''): ?><?= esc('#' . $asig['mesa_numero']) ?><?php else: ?>—<?php endif; ?></td>
+                                <td class="total-cell text-right" data-label="Total"><?= isset($r['total']) && $r['total'] !== null ? esc(number_format((float) $r['total'], 2)) : '—' ?></td>
+                                <td class="consumo-cell text-right" data-label="Consumo"><?php if (isset($mesasXetux[$r['codigo']])): $mx = $mesasXetux[$r['codigo']]; ?><?php if ($mx['consumo'] !== null): ?><span class="hostess-consumo"><?= esc(number_format((float) $mx['consumo'], 2)) ?></span><?php elseif (! $mx['cerrada']): ?><span class="hostess-consumo-abierta">en curso</span><?php else: ?>—<?php endif; ?><?php else: ?>—<?php endif; ?></td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -115,6 +119,13 @@
 
     <div class="hostess-detail-columns">
     <div class="hostess-detail-body">
+        <div class="hostess-tabs" role="tablist" aria-label="Secciones de la reserva">
+            <button type="button" class="hostess-tab is-active" role="tab" aria-selected="true" data-tab="reserva">Reserva</button>
+            <button type="button" class="hostess-tab" role="tab" aria-selected="false" data-tab="pagos">Pagos <span class="hostess-pago-badge" id="tabPagoBadge" hidden></span></button>
+            <button type="button" class="hostess-tab" role="tab" aria-selected="false" data-tab="consumo">Consumo</button>
+        </div>
+
+        <div class="hostess-tab-pane" data-pane="reserva" role="tabpanel">
         <div class="hostess-visit-meta">
             <p><strong>Hora:</strong> <span id="detalleHora">—</span></p>
             <p><strong>RP:</strong> <span id="detalleRP">—</span></p>
@@ -198,19 +209,39 @@
             </div>
             <p class="text-muted small mb-0" id="detalleXetuxMeta" hidden></p>
         </div>
+        </div><!-- /pane reserva -->
 
+        <div class="hostess-tab-pane" data-pane="pagos" role="tabpanel" hidden>
+        <p class="hostess-pane-vacio" id="detalleFinanceVacio">One Reservations no tiene pagos registrados para esta reserva.</p>
         <div class="hostess-finance" id="detalleFinance" hidden>
-            <label>Pagos</label>
+            <div class="hostess-pago-estado">
+                <span class="hostess-status-label">Estatus de pago</span>
+                <span class="hostess-pago-badge" id="detallePagoEstado" hidden></span>
+            </div>
             <p id="detallePrepagoRow" hidden><strong>Prepago:</strong> <span id="detallePrepago">—</span></p>
             <p id="detalleTotalRow" hidden><strong>Total:</strong> <span id="detalleTotal">—</span></p>
             <p id="detalleBalanceRow" hidden><strong>Saldo:</strong> <span id="detalleBalance">—</span></p>
             <div class="hostess-tarjeta" id="detalleTarjeta" hidden>
                 <p id="detalleTarjetaNombreRow" hidden><strong>Titular:</strong> <span id="detalleTarjetaNombre">—</span></p>
-                <p id="detalleTarjetaBrandRow" hidden><strong>Brand:</strong> <span id="detalleTarjetaBrand">—</span></p>
+                <p id="detalleTarjetaBrandRow" hidden><strong>Marca:</strong> <span id="detalleTarjetaBrand">—</span></p>
                 <p id="detalleTarjetaNumeroRow" hidden><strong>Tarjeta:</strong> <span id="detalleTarjetaNumero">—</span></p>
                 <p id="detalleTarjetaBancoRow" hidden><strong>Banco:</strong> <span id="detalleTarjetaBanco">—</span></p>
                 <p id="detalleTarjetaPaisRow" hidden><strong>País:</strong> <span id="detalleTarjetaPais">—</span></p>
             </div>
+            <p id="detalleReferenciaRow" hidden><strong>Referencia:</strong> <span id="detalleReferencia" class="hostess-referencia">—</span></p>
+        </div>
+        </div><!-- /pane pagos -->
+
+        <div class="hostess-tab-pane" data-pane="consumo" role="tabpanel" hidden>
+            <div class="hostess-consumo-head">
+                <div>
+                    <span class="hostess-status-label">Consumo</span>
+                    <span class="hostess-consumo-total" id="consumoTotal">—</span>
+                </div>
+                <button type="button" class="btn btn-link btn-sm p-0" id="btnActualizarConsumo" hidden>Actualizar</button>
+            </div>
+            <p class="hostess-consumo-estado" id="consumoEstado"></p>
+            <ul class="hostess-consumo-lista" id="consumoLista"></ul>
         </div>
 
     </div>
@@ -358,6 +389,7 @@ $renderTagsCatalog = static function (array $categorias, string $opcionClass, st
         llegadaUrl: '<?= base_url('hostess/reservas/llegada') ?>',
         sentarUrl: '<?= base_url('hostess/reservas/sentar') ?>',
         xetuxMeserosUrl: '<?= base_url('hostess/reservas/xetux/meseros') ?>',
+        xetuxConsumoUrl: '<?= base_url('hostess/reservas/xetux/consumo') ?>',
         xetuxMesasUrl: '<?= base_url('hostess/reservas/xetux/mesas') ?>',
         xetuxSentarUrl: '<?= base_url('hostess/reservas/xetux/sentar') ?>',
         xetuxCancelarUrl: '<?= base_url('hostess/reservas/xetux/cancelar') ?>',

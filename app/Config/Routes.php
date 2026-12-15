@@ -127,6 +127,7 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
         $routes->post('reservas/sentar', 'Hostess\ReservasController::sentar');
         $routes->get('reservas/xetux/meseros', 'Hostess\ReservasController::xetuxMeseros');
         $routes->get('reservas/xetux/mesas', 'Hostess\ReservasController::xetuxMesas');
+        $routes->get('reservas/xetux/consumo/(:segment)', 'Hostess\ReservasController::consumoXetux/$1');
         $routes->post('reservas/xetux/sentar', 'Hostess\ReservasController::sentarXetux');
         $routes->post('reservas/xetux/cancelar', 'Hostess\ReservasController::cancelarXetux');
         $routes->post('reservas/xetux/cerrar-cuenta', 'Hostess\ReservasController::cerrarCuentaXetux');

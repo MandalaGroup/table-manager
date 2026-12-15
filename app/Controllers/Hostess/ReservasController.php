@@ -671,7 +671,7 @@ class ReservasController extends BaseController
 
         $estado = $this->estadoSubordenesXetux($sucursalId, $orden);
         if ($estado['error'] !== null) {
-            return ['error' => $estado['error'], 'status' => 502, 'enviado' => null];
+            return ['error' => $estado['error'], 'status' => 424, 'enviado' => null];
         }
         if ($estado['abiertas'] > 0) {
             return [
@@ -688,7 +688,7 @@ class ReservasController extends BaseController
             if ($respuesta === null) {
                 return [
                     'error'   => 'No se pudo enviar el consumo a One Reservations: ' . ($api->obtenerUltimoError() ?? 'sin respuesta'),
-                    'status'  => 502,
+                    'status'  => 424,
                     'enviado' => null,
                 ];
             }
@@ -857,6 +857,96 @@ class ReservasController extends BaseController
         }
 
         return $this->response->setJSON(['success' => true, 'items' => $lista]);
+    }
+
+    /**
+     * JSON — consumo de la reserva en Xetux para la pestaña Consumo.
+     * Cuenta abierta: subórdenes en vivo. Cuenta cerrada: lo que se envió a la auditoría de OR.
+     */
+    public function consumoXetux(string $codigo)
+    {
+        $sucursalId = (int) (session()->get('sucursal_id') ?? 0);
+        if ($sucursalId <= 0) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'success' => false,
+                'error'   => 'Selecciona un establecimiento.',
+            ]);
+        }
+
+        $orden = model(ReservaXetuxOrdenModel::class)->vigentePorCodigo($codigo, $sucursalId);
+        if (! $orden) {
+            return $this->response->setJSON(['success' => true, 'orden' => null]);
+        }
+
+        $base = [
+            'success'  => true,
+            'orden'    => [
+                'estatus'  => $orden['estatus'],
+                'order_id' => $orden['order_id'],
+                'mesa'     => $this->etiquetaMesaXetux($orden),
+            ],
+        ];
+
+        if ($orden['estatus'] === 'cerrada') {
+            $guardado = json_decode((string) ($orden['consumos_json'] ?? ''), true);
+            $tickets  = [];
+            foreach ((array) ($guardado['tickets'] ?? []) as $t) {
+                if (! is_array($t)) {
+                    continue;
+                }
+                $tickets[] = [
+                    'id'      => (string) ($t['numero_ticket'] ?? ''),
+                    'estado'  => 'Cerrada',
+                    'total'   => round((float) ($t['monto'] ?? 0), 2),
+                    'propina' => null,
+                ];
+            }
+
+            return $this->response->setJSON($base + [
+                'en_vivo'    => false,
+                'subordenes' => $tickets,
+                'total'      => round((float) ($orden['consumo_total'] ?? 0), 2),
+                'propina'    => null,
+                'enviado_at' => $orden['consumos_enviados_at'],
+            ]);
+        }
+
+        $xetux      = new XetuxApiService();
+        $subordenes = $xetux->subordenes($sucursalId, (int) $orden['order_id']);
+        if ($subordenes === null) {
+            return $this->response->setStatusCode(424)->setJSON([
+                'success' => false,
+                'error'   => 'No se pudo consultar la cuenta en Xetux: ' . ($xetux->obtenerUltimoError() ?? 'sin respuesta'),
+            ]);
+        }
+
+        $lista   = [];
+        $total   = 0.0;
+        $propina = 0.0;
+        foreach ($subordenes as $sub) {
+            $estado    = trim((string) ($sub['suborderStatusDescription'] ?? ''));
+            $monto     = round((float) ($sub['suborderTotal'] ?? 0), 2);
+            $tip       = round((float) ($sub['tipPaid'] ?? 0), 2);
+            $cancelada = mb_strtolower($estado) === 'cancelada';
+            $lista[] = [
+                'id'      => (string) ($sub['suborderId'] ?? ''),
+                'estado'  => $estado !== '' ? $estado : 'Abierta',
+                'total'   => $monto,
+                'propina' => $tip > 0 ? $tip : null,
+            ];
+            if (! $cancelada) {
+                $total   += $monto;
+                $propina += $tip;
+            }
+        }
+
+        return $this->response->setJSON($base + [
+            'en_vivo'    => true,
+            'subordenes' => $lista,
+            'total'      => round($total, 2),
+            'propina'    => $propina > 0 ? round($propina, 2) : null,
+            'enviado_at' => null,
+        ]);
     }
 
     /** JSON — mesas (spaces) disponibles en Xetux. */
@@ -1463,6 +1553,9 @@ class ReservasController extends BaseController
             $mapa[$codigo] = [
                 'mesa'    => $this->etiquetaMesaXetux($orden),
                 'cerrada' => ($orden['estatus'] ?? '') === 'cerrada',
+                'consumo' => ($orden['estatus'] ?? '') === 'cerrada' && ! empty($orden['consumos_enviados_at'])
+                    ? round((float) ($orden['consumo_total'] ?? 0), 2)
+                    : null,
             ];
         }
         return $mapa;

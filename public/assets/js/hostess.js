@@ -42,6 +42,8 @@ var HostessApp = (function () {
                 { orderable: true },
                 { orderable: true },
                 { orderable: true },
+                { orderable: true },
+                { orderable: true },
                 { orderable: true }
             ],
             createdRow: function (row, data, dataIndex) {
@@ -444,6 +446,8 @@ var HostessApp = (function () {
         $('#detallePaxMesa').text(paxMesa);
 
         renderFinance(reserva);
+        consumoCargadoPara = null;
+        activarTab('reserva');
 
         var status = asignacion ? (asignacion.status_label || 'Asignada') : 'Sin asignar';
         // Table en blanco hasta que haya mesa asignada
@@ -834,6 +838,23 @@ var HostessApp = (function () {
         return '—';
     }
 
+    function formatoMonto(valor, moneda) {
+        var n = Number(valor);
+        if (valor == null || valor === '' || isNaN(n)) return '—';
+        var txt = n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return moneda ? (txt + ' ' + moneda) : txt;
+    }
+
+    /** Consumo enviado a la auditoría (cuenta cerrada) o "en curso" si la cuenta sigue abierta. */
+    function htmlCeldaConsumo(codigo) {
+        var mx = codigo ? cacheMesasXetux[codigo] : null;
+        if (!mx) return '—';
+        if (mx.consumo != null) {
+            return '<span class="hostess-consumo">' + escapeHtml(formatoMonto(mx.consumo)) + '</span>';
+        }
+        return mx.cerrada ? '—' : '<span class="hostess-consumo-abierta">en curso</span>';
+    }
+
     function etiquetaMesaXetux(orden) {
         var resp = orden ? orden.payload_response_json : null;
         if (typeof resp === 'string') {
@@ -850,12 +871,18 @@ var HostessApp = (function () {
     function sincronizarMesaXetuxLista(codigo, orden) {
         if (!codigo) return;
         if (orden && (orden.estatus === 'activa' || orden.estatus === 'cerrada')) {
-            cacheMesasXetux[codigo] = { mesa: etiquetaMesaXetux(orden), cerrada: orden.estatus === 'cerrada' };
+            var cerradaLista = orden.estatus === 'cerrada';
+            cacheMesasXetux[codigo] = {
+                mesa: etiquetaMesaXetux(orden),
+                cerrada: cerradaLista,
+                consumo: cerradaLista && orden.consumos_enviados_at ? Number(orden.consumo_total || 0) : null
+            };
         } else {
             delete cacheMesasXetux[codigo];
         }
-        var sel = '#tablaReservas tr[data-codigo="' + String(codigo).replace(/["\\]/g, '\\$&') + '"] td.mesa-cell';
-        $(sel).html(htmlCeldaMesa(codigo, cacheAsignaciones[codigo] || null));
+        var fila = '#tablaReservas tr[data-codigo="' + String(codigo).replace(/["\\]/g, '\\$&') + '"]';
+        $(fila + ' td.mesa-cell').html(htmlCeldaMesa(codigo, cacheAsignaciones[codigo] || null));
+        $(fila + ' td.consumo-cell').html(htmlCeldaConsumo(codigo));
     }
 
     function datosOrdenXetux(orden) {
@@ -1087,12 +1114,25 @@ var HostessApp = (function () {
         var balance = reserva.balance;
         var tarjeta = reserva.tarjeta || null;
         var hayTarjeta = !!(tarjeta && (tarjeta.numero || tarjeta.banco || tarjeta.pais || tarjeta.brand || tarjeta.nombre));
-        var hayAlgo = prepago != null || total != null || balance != null || hayTarjeta;
+        var referencia = reserva.stripe_reference || '';
+        var hayAlgo = prepago != null || total != null || balance != null || hayTarjeta || !!referencia;
+
+        var estado = estadoPago(prepago, total, balance);
+        $('#detallePagoEstado, #tabPagoBadge').each(function () {
+            var $b = $(this);
+            if (estado) {
+                $b.text(estado.texto).attr('data-estado', estado.clave).removeAttr('hidden');
+            } else {
+                $b.text('').removeAttr('data-estado').attr('hidden', true);
+            }
+        });
 
         if (!hayAlgo) {
             $('#detalleFinance').attr('hidden', true);
+            $('#detalleFinanceVacio').removeAttr('hidden');
             return;
         }
+        $('#detalleFinanceVacio').attr('hidden', true);
 
         function fmt(valor) {
             if (valor == null || valor === '') return '—';
@@ -1144,7 +1184,106 @@ var HostessApp = (function () {
             $('#detalleTarjeta').attr('hidden', true);
         }
 
+        filaTexto('#detalleReferenciaRow', '#detalleReferencia', referencia);
+
         $('#detalleFinance').removeAttr('hidden');
+    }
+
+    /** Pagado / Parcial / Pendiente a partir de lo que reporta One Reservations. */
+    function estadoPago(prepago, total, balance) {
+        var t = Number(total);
+        if (total == null || total === '' || isNaN(t) || t <= 0) return null;
+        var saldo = balance != null && balance !== '' ? Number(balance) : null;
+        var pagado = prepago != null && prepago !== '' ? Number(prepago) : 0;
+        if (saldo != null && !isNaN(saldo) && saldo <= 0.009) return { clave: 'pagado', texto: 'Pagado' };
+        if (pagado > 0) return { clave: 'parcial', texto: 'Parcial' };
+        return { clave: 'pendiente', texto: 'Pendiente' };
+    }
+
+    // ── Pestañas del detalle ──
+    var consumoCargadoPara = null;
+
+    function activarTab(nombre) {
+        $('#panelDetalle .hostess-tab').each(function () {
+            var activa = $(this).data('tab') === nombre;
+            $(this).toggleClass('is-active', activa).attr('aria-selected', activa ? 'true' : 'false');
+        });
+        $('#panelDetalle .hostess-tab-pane').each(function () {
+            $(this).prop('hidden', $(this).data('pane') !== nombre);
+        });
+        if (nombre === 'consumo' && reservaSeleccionada && consumoCargadoPara !== reservaSeleccionada.codigo) {
+            cargarConsumo();
+        }
+    }
+
+    $(document).on('click', '#panelDetalle .hostess-tab', function () {
+        activarTab($(this).data('tab'));
+    });
+
+    $(document).on('click', '#btnActualizarConsumo', function () {
+        cargarConsumo();
+    });
+
+    function cargarConsumo() {
+        if (!reservaSeleccionada || !config.xetuxConsumoUrl) return;
+        var codigo = reservaSeleccionada.codigo;
+        consumoCargadoPara = codigo;
+        $('#consumoEstado').text('Consultando…');
+        $('#btnActualizarConsumo').attr('hidden', true);
+        fetch(config.xetuxConsumoUrl + '/' + encodeURIComponent(codigo), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        })
+            .then(function (r) { return r.json().catch(function () { return null; }); })
+            .then(function (data) {
+                if (!reservaSeleccionada || reservaSeleccionada.codigo !== codigo) return;
+                if (!data || !data.success) {
+                    consumoCargadoPara = null;
+                    renderConsumo(null, (data && data.error) || 'No se pudo consultar el consumo.');
+                    return;
+                }
+                renderConsumo(data, null);
+            })
+            .catch(function () {
+                if (!reservaSeleccionada || reservaSeleccionada.codigo !== codigo) return;
+                consumoCargadoPara = null;
+                renderConsumo(null, 'Sin conexión.');
+            });
+    }
+
+    function renderConsumo(data, error) {
+        var $lista = $('#consumoLista').empty();
+        var moneda = (reservaSeleccionada && reservaSeleccionada.moneda) || '';
+        if (error) {
+            $('#consumoTotal').text('—');
+            $('#consumoEstado').text(error);
+            $('#btnActualizarConsumo').removeAttr('hidden');
+            return;
+        }
+        if (!data.orden) {
+            $('#consumoTotal').text('—');
+            $('#consumoEstado').text('La reserva aún no se sienta en el POS.');
+            return;
+        }
+        var cerrada = data.orden.estatus === 'cerrada';
+        $('#consumoTotal').text(formatoMonto(data.total, moneda));
+        var estado = (cerrada ? 'Cuenta cerrada' : 'Cuenta abierta') + ' · ' + (data.orden.mesa || '—');
+        if (data.propina != null) estado += ' · propina ' + formatoMonto(data.propina, moneda);
+        if (cerrada && data.enviado_at) estado += ' · enviado a la auditoría de OR';
+        $('#consumoEstado').text(estado);
+        $('#btnActualizarConsumo').prop('hidden', cerrada);
+
+        (data.subordenes || []).forEach(function (s) {
+            var esCancelada = String(s.estado || '').toLowerCase() === 'cancelada';
+            var $li = $('<li></li>').toggleClass('is-cancelada', esCancelada);
+            $li.append($('<span class="hostess-consumo-ticket"></span>').text('Ticket ' + (s.id || '—')));
+            $li.append($('<span class="hostess-consumo-ticket-estado"></span>').text(s.estado || ''));
+            $li.append($('<span class="hostess-consumo-ticket-monto"></span>').text(formatoMonto(s.total, moneda)));
+            $lista.append($li);
+        });
+        if (!(data.subordenes || []).length) {
+            $lista.append($('<li class="is-vacio"></li>').text(cerrada ? 'Cerrada sin consumo.' : 'Sin productos todavía.'));
+        }
     }
 
     function renderLlegadas(llegadas) {
@@ -1406,7 +1545,7 @@ var HostessApp = (function () {
     function actualizarTablaReservas(reservas, asignaciones) {
         var html = '';
         var total = reservas ? reservas.length : 0;
-        // Siempre 4 <td> por fila (DataTables tn/18: no usar colspan en tbody)
+        // Siempre 6 <td> por fila (DataTables tn/18: no usar colspan en tbody)
         if (total > 0) {
             reservas.forEach(function (r) {
                 var asig = asignaciones[r.codigo] || null;
@@ -1417,6 +1556,8 @@ var HostessApp = (function () {
                 html += '<td data-label="Nombre">' + escapeHtml(r.nombre || '—') + '</td>';
                 html += '<td data-label="RP">' + escapeHtml(r.rp || '—') + '</td>';
                 html += '<td class="mesa-cell" data-label="Mesa">' + htmlCeldaMesa(r.codigo, asig) + '</td>';
+                html += '<td class="total-cell text-right" data-label="Total">' + (r.total != null && r.total !== '' ? escapeHtml(formatoMonto(r.total)) : '—') + '</td>';
+                html += '<td class="consumo-cell text-right" data-label="Consumo">' + htmlCeldaConsumo(r.codigo) + '</td>';
                 html += '</tr>';
             });
         }
