@@ -353,6 +353,13 @@ class XetuxApiService
 
         $this->ultimaRespuesta = $decoded;
 
+        // Sin meseros con turno o sin mesas libres, Xetux responde 404 con success=true:
+        // es una lista vacía, no una falla.
+        if ($status === 404 && ($decoded['success'] ?? null) === true
+            && preg_match('#/order/available(Waiters|Spaces)#', $contexto)) {
+            return ['data' => []];
+        }
+
         $fallo = $status < 200 || $status >= 300
             || (isset($decoded['success']) && $decoded['success'] === false);
 

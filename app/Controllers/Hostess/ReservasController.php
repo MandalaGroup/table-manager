@@ -850,7 +850,7 @@ class ReservasController extends BaseController
         $lista    = $servicio->meserosDisponibles($sucursalId);
 
         if ($lista === [] && $servicio->obtenerUltimoError()) {
-            return $this->response->setStatusCode(502)->setJSON([
+            return $this->response->setStatusCode(424)->setJSON([
                 'success' => false,
                 'error'   => $servicio->obtenerUltimoError(),
             ]);
@@ -874,7 +874,7 @@ class ReservasController extends BaseController
         $lista    = $servicio->mesasDisponibles($sucursalId);
 
         if ($lista === [] && $servicio->obtenerUltimoError()) {
-            return $this->response->setStatusCode(502)->setJSON([
+            return $this->response->setStatusCode(424)->setJSON([
                 'success' => false,
                 'error'   => $servicio->obtenerUltimoError(),
             ]);
@@ -1023,7 +1023,7 @@ class ReservasController extends BaseController
                 );
             }
 
-            return $this->response->setStatusCode(502)->setJSON([
+            return $this->response->setStatusCode(424)->setJSON([
                 'success' => false,
                 'error'   => $error,
             ]);
@@ -1047,7 +1047,7 @@ class ReservasController extends BaseController
                 $sucursalId
             );
 
-            return $this->response->setStatusCode(502)->setJSON([
+            return $this->response->setStatusCode(424)->setJSON([
                 'success' => false,
                 'error'   => 'Xetux respondió sin número de orden. Antes de volver a intentar, revisa en el POS si la mesa quedó abierta con esta reserva.',
                 'raw'     => $respCreate,
@@ -1207,7 +1207,7 @@ class ReservasController extends BaseController
         if (! empty($orden['order_id'])) {
             $estado = $this->estadoSubordenesXetux($sucursalId, $orden);
             if ($estado['error'] !== null) {
-                return $this->response->setStatusCode(502)->setJSON([
+                return $this->response->setStatusCode(424)->setJSON([
                     'success' => false,
                     'error'   => $estado['error'],
                 ]);
@@ -1276,7 +1276,7 @@ class ReservasController extends BaseController
         $xetux = new XetuxApiService();
         $info = $xetux->infoOrden($sucursalId, (int) $orden['suborder_id'], true);
         if ($info === null) {
-            return $this->response->setStatusCode(502)->setJSON([
+            return $this->response->setStatusCode(424)->setJSON([
                 'success' => false,
                 'error'   => $xetux->obtenerUltimoError(),
             ]);
