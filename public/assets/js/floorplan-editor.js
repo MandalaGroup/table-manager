@@ -163,7 +163,9 @@
 
     /** Enlaza objetos del canvas con registros de BD por numero o fabric_id */
     function vincularMesasBd() {
-        if (!FLOORPLAN.mesas || !FLOORPLAN.mesas.length) return;
+        FLOORPLAN.mesas = FLOORPLAN.mesas || [];
+        var idsDelPlano = {};
+        FLOORPLAN.mesas.forEach(function (m) { idsDelPlano[String(m.id)] = true; });
 
         canvas.getObjects().forEach(function (obj) {
             if (!obj.mesaData) return;
@@ -189,6 +191,9 @@
                     obj.mesaData.fabric_id = match.fabric_id;
                 }
                 actualizarEtiquetaMesa(obj);
+            } else if (obj.mesaData.id && !idsDelPlano[String(obj.mesaData.id)]) {
+                // El dibujo trae el id de una mesa de otro plano (p. ej. una copia): aquí es mesa nueva
+                obj.mesaData.id = null;
             }
         });
     }

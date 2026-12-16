@@ -148,6 +148,22 @@ class FloorplanController extends BaseController
             ->with('success', 'FloorPlan "' . $floorplan['nombre'] . '" activado.');
     }
 
+    /** Copia el plano con sus mesas y su liga a Xetux (queda inactivo), p. ej. para una fecha especial. */
+    public function duplicar(int $floorplanId)
+    {
+        if (! $this->floorplanPermitido($floorplanId)) {
+            return $this->denegarAcceso();
+        }
+
+        $nuevoId = model(FloorplanModel::class)->duplicar($floorplanId);
+        if ($nuevoId === null) {
+            return redirect()->back()->with('error', 'No se pudo duplicar el FloorPlan.');
+        }
+
+        return redirect()->to("/gerente/floorplan/{$nuevoId}/editor")
+            ->with('success', 'FloorPlan duplicado con sus mesas. Queda inactivo hasta que lo actives.');
+    }
+
     public function desactivar(int $floorplanId)
     {
         if (! $this->floorplanPermitido($floorplanId)) {
@@ -272,6 +288,10 @@ class FloorplanController extends BaseController
                 $existente = $mesaModel->find($mesaData['id']);
 
                 if (! $existente || ! $this->mesaPermitida((int) $mesaData['id'])) {
+                    continue;
+                }
+                // Nunca se mueve una mesa que pertenece a otro plano (p. ej. un dibujo copiado)
+                if (! empty($existente['floorplan_id']) && (int) $existente['floorplan_id'] !== $floorplanId) {
                     continue;
                 }
 

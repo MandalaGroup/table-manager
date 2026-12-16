@@ -75,6 +75,36 @@ class FloorplanModel extends Model
     }
 
     /**
+     * Copia un plano (inactivo) con su dibujo, ambientes y mesas con su liga a Xetux.
+     * Devuelve el id nuevo o null si no existe el original.
+     */
+    public function duplicar(int $floorplanId): ?int
+    {
+        $original = $this->find($floorplanId);
+        if (! $original) {
+            return null;
+        }
+
+        $this->db->transStart();
+        $nuevoId = (int) $this->insert([
+            'sucursal_id'  => $original['sucursal_id'],
+            'ambiente_id'  => $original['ambiente_id'],
+            'nombre'       => mb_substr($original['nombre'] . ' (copia)', 0, 100),
+            'tipo'         => $original['tipo'],
+            'activo'       => 0,
+            'canvas_json'  => $original['canvas_json'] ?: json_encode(['version' => '5.3.0', 'objects' => []]),
+            'zoom_default' => $original['zoom_default'] ?? null,
+        ]);
+
+        $ambientes = model(FloorplanAmbienteModel::class);
+        $ambientes->sincronizar($nuevoId, $ambientes->idsDe($floorplanId));
+        model(MesaModel::class)->copiarAPlano($floorplanId, $nuevoId);
+        $this->db->transComplete();
+
+        return $this->db->transStatus() ? $nuevoId : null;
+    }
+
+    /**
      * Desactiva un floorplan (sin activar otro automáticamente).
      */
     public function desactivar(int $floorplanId): bool

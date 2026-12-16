@@ -46,17 +46,21 @@ class MesaModel extends Model
             return null;
         }
 
-        return $this->where('sucursal_id', $sucursalId)
-            ->where('xetux_space_id', $spaceId)
-            ->orderBy('floorplan_id IS NULL', 'ASC', false)
-            ->orderBy('id', 'DESC')
+        // Con varios planos, la mesa del plano activo; luego cualquier plano; al final el inventario
+        return $this->select('tm_mesas.*')
+            ->join('tm_floorplans f', 'f.id = tm_mesas.floorplan_id AND f.deleted_at IS NULL', 'left')
+            ->where('tm_mesas.sucursal_id', $sucursalId)
+            ->where('tm_mesas.xetux_space_id', $spaceId)
+            ->orderBy('f.id IS NULL', 'ASC', false)
+            ->orderBy('f.activo', 'DESC')
+            ->orderBy('tm_mesas.id', 'DESC')
             ->first();
     }
 
     /**
-     * Liga (o desliga con $spaceId null) la mesa con su mesa de Xetux. Una mesa de
-     * Xetux solo puede estar ligada a una mesa del plano por sucursal: si otra la
-     * tenía, se le quita.
+     * Liga (o desliga con $spaceId null) la mesa con su mesa de Xetux. Una mesa de Xetux
+     * se liga una vez por plano (cada plano de la sucursal tiene su propia mesa para ella):
+     * se le quita a otra mesa del mismo plano y a las del inventario que la tuvieran.
      */
     public function ligarXetux(int $mesaId, int $sucursalId, ?int $spaceId, ?string $label): void
     {
@@ -67,17 +71,47 @@ class MesaModel extends Model
         $label   = $spaceId !== null ? mb_substr(trim((string) $label), 0, 100) : null;
 
         if ($spaceId !== null && $sucursalId > 0) {
-            $this->where('sucursal_id', $sucursalId)
+            $mesa        = $this->find($mesaId);
+            $floorplanId = ! empty($mesa['floorplan_id']) ? (int) $mesa['floorplan_id'] : null;
+
+            $builder = $this->builder()
+                ->where('sucursal_id', $sucursalId)
                 ->where('xetux_space_id', $spaceId)
                 ->where('id !=', $mesaId)
-                ->set(['xetux_space_id' => null, 'xetux_space_label' => null])
-                ->update();
+                ->where('deleted_at', null);
+            if ($floorplanId !== null) {
+                $builder->groupStart()
+                    ->where('floorplan_id', $floorplanId)
+                    ->orWhere('floorplan_id', null)
+                    ->groupEnd();
+            } else {
+                $builder->where('floorplan_id', null);
+            }
+            $builder->update(['xetux_space_id' => null, 'xetux_space_label' => null]);
         }
 
         $this->update($mesaId, [
             'xetux_space_id'    => $spaceId,
             'xetux_space_label' => $label !== '' ? $label : null,
         ]);
+    }
+
+    /**
+     * Copia las mesas de un plano a otro (mismo fabric_id, para que el editor las enlace con
+     * el dibujo copiado) con su liga a Xetux. Devuelve cuántas copió.
+     */
+    public function copiarAPlano(int $origenId, int $destinoId): int
+    {
+        $copiadas = 0;
+        foreach ($this->where('floorplan_id', $origenId)->findAll() as $mesa) {
+            unset($mesa['id'], $mesa['created_at'], $mesa['updated_at'], $mesa['deleted_at']);
+            $mesa['floorplan_id'] = $destinoId;
+            if ($this->insert($mesa)) {
+                $copiadas++;
+            }
+        }
+
+        return $copiadas;
     }
 
     public function porFloorplan(int $floorplanId): array

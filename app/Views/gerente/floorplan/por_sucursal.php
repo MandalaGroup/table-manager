@@ -106,6 +106,10 @@
                                 <button type="submit" class="btn btn-sm btn-outline-success">Activar</button>
                             </form>
                             <?php endif; ?>
+                            <form method="post" action="<?= base_url("gerente/floorplan/{$fp['id']}/duplicar") ?>" class="d-inline">
+                                <?= csrf_field() ?>
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Duplicar</button>
+                            </form>
                         </td>
                     </tr>
                     <?php endforeach; ?>

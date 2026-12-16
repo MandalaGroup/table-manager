@@ -100,33 +100,14 @@ class FloorplanController extends BaseController
      */
     public function duplicar(int $floorplanId)
     {
-        $floorplanModel = model(FloorplanModel::class);
-        $original       = $floorplanModel->find($floorplanId);
-
-        if (! $original) {
-            return redirect()->back()->with('error', 'FloorPlan no encontrado.');
+        // Copia dibujo, ambientes y mesas (con su liga a Xetux); queda inactiva
+        $nuevoId = model(FloorplanModel::class)->duplicar($floorplanId);
+        if ($nuevoId === null) {
+            return redirect()->back()->with('error', 'No se pudo duplicar el FloorPlan.');
         }
 
-        $nuevoId = $floorplanModel->insert([
-            'sucursal_id' => $original['sucursal_id'],
-            'ambiente_id' => $original['ambiente_id'],
-            'nombre'      => $this->nombreCopia($original['nombre']),
-            'tipo'        => $original['tipo'],
-            'activo'      => 0,
-            'canvas_json' => $original['canvas_json'] ?: json_encode(['version' => '5.3.0', 'objects' => []]),
-        ]);
-
-        $ambienteIds = model(FloorplanAmbienteModel::class)->idsDe($floorplanId);
-        model(FloorplanAmbienteModel::class)->sincronizar((int) $nuevoId, $ambienteIds);
-
         return redirect()->to("/admin/floorplan/{$nuevoId}/editor")
-            ->with('success', 'FloorPlan duplicado.');
-    }
-
-    /** Genera un nombre tipo "Nombre (copia)" evitando choques simples. */
-    private function nombreCopia(string $nombre): string
-    {
-        return mb_substr($nombre . ' (copia)', 0, 100);
+            ->with('success', 'FloorPlan duplicado con sus mesas. Queda inactivo hasta que lo actives.');
     }
 
     /**
@@ -256,6 +237,10 @@ class FloorplanController extends BaseController
                 // Solo mesas de la sucursal de este floorplan
                 if (! $existente || ((int) ($existente['sucursal_id'] ?? 0) !== 0
                     && (int) $existente['sucursal_id'] !== (int) $floorplan['sucursal_id'])) {
+                    continue;
+                }
+                // Nunca se mueve una mesa que pertenece a otro plano (p. ej. un dibujo copiado)
+                if (! empty($existente['floorplan_id']) && (int) $existente['floorplan_id'] !== $floorplanId) {
                     continue;
                 }
                 $cambios = [

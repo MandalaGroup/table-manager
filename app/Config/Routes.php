@@ -105,6 +105,7 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
         $routes->post('floorplan/(:num)/guardar', 'Gerente\FloorplanController::guardar/$1');
         $routes->post('floorplan/(:num)/activar', 'Gerente\FloorplanController::activar/$1');
         $routes->post('floorplan/(:num)/desactivar', 'Gerente\FloorplanController::desactivar/$1');
+        $routes->post('floorplan/(:num)/duplicar', 'Gerente\FloorplanController::duplicar/$1');
         $routes->post('floorplan/(:num)/ambientes', 'Gerente\FloorplanController::agregarAmbiente/$1');
         $routes->get('floorplan/(:num)/xetux-mesas', 'Gerente\FloorplanController::xetuxMesas/$1');
         $routes->post('floorplan/mesas/(:num)', 'Gerente\FloorplanController::actualizarMesa/$1');

@@ -77,6 +77,12 @@
                                         <button type="submit" class="dropdown-item text-success">Activar</button>
                                     </form>
                                     <?php endif; ?>
+                                    <form method="post"
+                                          action="<?= base_url("gerente/floorplan/{$fp['id']}/duplicar") ?>"
+                                          class="m-0">
+                                        <?= csrf_field() ?>
+                                        <button type="submit" class="dropdown-item">Duplicar</button>
+                                    </form>
                                 </div>
                             </div>
                         </td>
