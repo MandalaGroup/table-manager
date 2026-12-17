@@ -205,6 +205,63 @@
     color: #fff;
 }
 
+/* Buscador del listado */
+.hostess-buscar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 280px;
+    max-width: 460px;
+}
+
+.hostess-buscar-icono {
+    position: absolute;
+    left: 12px;
+    color: var(--app-text-secondary);
+    pointer-events: none;
+}
+
+.hostess-buscar-input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px 0 36px;
+    background: var(--app-bg);
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    color: var(--app-text);
+    font-size: 0.875rem;
+    outline: none;
+}
+
+.hostess-buscar-input::placeholder {
+    color: var(--app-text-secondary);
+}
+
+.hostess-buscar-input:focus {
+    border-color: #2f7de1;
+    box-shadow: 0 0 0 3px rgba(47, 125, 225, 0.2);
+}
+
+.hostess-buscar-conteo {
+    flex: 0 0 auto;
+    font-size: 0.8125rem;
+    color: var(--app-text-secondary);
+    white-space: nowrap;
+}
+
+.hostess-buscar-conteo:empty {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .hostess-buscar {
+        order: 3;
+        flex-basis: 100%;
+        max-width: none;
+    }
+}
+
 .hostess-card-meta {
     font-size: 0.8125rem;
     color: var(--app-text-secondary);

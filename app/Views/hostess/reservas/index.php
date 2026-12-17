@@ -59,6 +59,16 @@
             <div class="hostess-card">
                 <div class="hostess-card-head">
                     <h2 class="hostess-card-title">Reservas del día</h2>
+                    <div class="hostess-buscar">
+                        <svg class="hostess-buscar-icono" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="7"></circle>
+                            <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+                        </svg>
+                        <input type="search" id="buscarReservas" class="hostess-buscar-input"
+                               placeholder="Buscar reserva, nombre, RP o mesa…" autocomplete="off"
+                               aria-label="Buscar reservas">
+                        <span class="hostess-buscar-conteo" id="buscarReservasConteo" aria-live="polite"></span>
+                    </div>
                     <span class="hostess-card-meta" id="hostessCardMeta">
                         <strong><?= count($reservas) ?></strong> registros · <?= esc(date('d/m/Y', strtotime($fecha))) ?>
                     </span>

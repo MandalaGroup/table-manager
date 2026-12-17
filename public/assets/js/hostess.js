@@ -35,7 +35,7 @@ var HostessApp = (function () {
             pageLength: 25,
             dom: totalFilas > 25 ? '<"hostess-dt-top"l>rt<"hostess-dt-bottom"ip>' : 'rt',
             language: dtIdioma,
-            searching: false,
+            searching: true, // filtra con el buscador propio (#buscarReservas), sin la caja de DataTables
             deferRender: true,
             autoWidth: false,
             columns: [
@@ -71,6 +71,38 @@ var HostessApp = (function () {
         };
     }
 
+    /** Minúsculas y sin acentos, para que "lopez" encuentre "LóPEZ". */
+    function normalizarBusqueda(texto) {
+        return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function terminosBusqueda() {
+        return normalizarBusqueda($('#buscarReservas').val()).split(/\s+/).filter(Boolean);
+    }
+
+    // Una fila coincide si contiene todas las palabras escritas (en cualquier columna).
+    // Lee el texto actual de la fila, así incluye la mesa aunque se haya actualizado después.
+    $.fn.dataTable.ext.search.push(function (settings, searchData, dataIndex) {
+        if (!settings.nTable || settings.nTable.id !== 'tablaReservas') return true;
+        var terminos = terminosBusqueda();
+        if (!terminos.length) return true;
+        var fila = settings.aoData[dataIndex] && settings.aoData[dataIndex].nTr;
+        var texto = normalizarBusqueda(fila ? fila.textContent : searchData.join(' '));
+        return terminos.every(function (t) { return texto.indexOf(t) !== -1; });
+    });
+
+    function aplicarBusqueda() {
+        if (!tablaReservas) return;
+        tablaReservas.draw();
+        var $conteo = $('#buscarReservasConteo');
+        if (!terminosBusqueda().length) {
+            $conteo.text('');
+            return;
+        }
+        var n = tablaReservas.rows({ search: 'applied' }).count();
+        $conteo.text(n === 1 ? '1 coincidencia' : n + ' coincidencias');
+    }
+
     function init(cfg) {
         config = cfg;
 
@@ -92,6 +124,12 @@ var HostessApp = (function () {
         });
 
         $('#btnBuscarReservas').on('click', aplicarFiltros);
+
+        $('#buscarReservas')
+            .on('input', aplicarBusqueda)
+            .on('keydown', function (e) {
+                if (e.key === 'Escape') { $(this).val(''); aplicarBusqueda(); }
+            });
 
         $('#cerrarDetalle').on('click', cerrarDetalle);
 
@@ -1536,6 +1574,7 @@ var HostessApp = (function () {
     function aplicarFiltros() {
         var sucursalId = parseInt($('#filtroEstablecimiento').val(), 10);
         var fecha = $('#fechaReservas').val();
+        $('#buscarReservas').val(''); // otra fecha o sucursal: empieza sin filtro
 
         if (!sucursalId) {
             alert('Seleccione un establecimiento.');
@@ -1649,6 +1688,7 @@ var HostessApp = (function () {
         $tabla.find('thead th').removeAttr('style');
 
         tablaReservas = $tabla.DataTable(opcionesDataTable(total));
+        aplicarBusqueda();
     }
 
     function formatearFechaVista(fechaIso) {
